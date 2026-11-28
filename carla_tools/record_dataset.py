@@ -58,6 +58,16 @@ def get_frame(sensor_queue, frame, timeout=10.0):
             return data
 
 
+def traffic_light_heads(world):
+    """8 world-space corners (metres) of every lamp head of every traffic light in the map."""
+    heads = []
+    for light in world.get_actors().filter("traffic.traffic_light"):
+        for index, box in enumerate(light.get_light_boxes()):
+            corners = [[v.x, v.y, v.z] for v in box.get_world_vertices(carla.Transform())]
+            heads.append({"actor_id": light.id, "head": index, "corners": corners})
+    return heads
+
+
 def main():
     client = carla.Client(HOST, PORT)
     client.set_timeout(20.0)
@@ -99,6 +109,11 @@ def main():
         walker_ids, controller_ids = spawn_walkers(client, world, NUM_WALKERS, seed=SEED)
         print(f"Traffic: {len(vehicle_ids)} vehicles, {len(walker_ids)} pedestrians")
 
+        # Traffic light lamp heads do not move: save their 3D boxes once per run
+        heads = traffic_light_heads(world)
+        (run_dir / "traffic_lights.json").write_text(json.dumps(heads))
+        print(f"Traffic light heads in map: {len(heads)}")
+
         # Four cameras with identical size, FOV and position, so their pixels line up
         queues = {}
         for name, blueprint_id in SENSORS.items():
@@ -113,6 +128,7 @@ def main():
             camera.listen(queues[name].put)
 
         print(f"Recording {NUM_SAMPLES} samples to {run_dir}")
+        poses = []   # camera pose of every saved frame
         saved = 0
         step = 0
         while saved < NUM_SAMPLES and step < MAX_STEPS:
@@ -135,12 +151,19 @@ def main():
                                            carla.ColorConverter.LogarithmicDepth)
                 data["semantic"].save_to_disk(str(run_dir / "semantic_vis" / f"{stem}.png"),
                                               carla.ColorConverter.CityScapesPalette)
+
+            # Where was the camera exactly when this image was taken?
+            world_to_camera = [list(row) for row in data["rgb"].transform.get_inverse_matrix()]
+            poses.append({"stem": stem, "frame": frame, "world_to_camera": world_to_camera})
+
             saved += 1
             if saved % 10 == 0:
                 print(f"Saved {saved}/{NUM_SAMPLES} (step {step})")
 
         if saved < NUM_SAMPLES:
             print(f"Stopped at MAX_STEPS: only {saved} samples saved.")
+
+        (run_dir / "poses.jsonl").write_text("\n".join(json.dumps(p) for p in poses) + "\n")
 
         # Metadata: everything needed to understand and reproduce this run
         meta = {
@@ -169,6 +192,9 @@ def main():
                 "depth": "raw RGB: depth_m = 1000 * (R + G*256 + B*65536) / (256**3 - 1)",
                 "semantic": "raw: class id in red channel",
                 "instance": "red = class id, green and blue = object id",
+                "poses.jsonl": "one line per frame: 4x4 world_to_camera matrix, CARLA axes "
+                               "(x forward, y right, z up), metres",
+                "traffic_lights.json": "8 world corners (metres) per traffic light lamp head",
             },
         }
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))

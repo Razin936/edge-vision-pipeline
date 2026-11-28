@@ -20,6 +20,11 @@ One moment recorded by four synchronized cameras (CARLA Town10, 800×600):
 | ![Semantic](docs/images/sample_semantic.png) | ![Instance](docs/images/sample_instance.png) |
 
 Recording settings and camera intrinsics: [docs/sample_meta.json](docs/sample_meta.json)
+**Automatic YOLO labels:** boxes for cars, trucks, pedestrians, cyclists and signs come from
+instance segmentation; traffic lights are projected from their 3D lamp-head boxes using the
+camera pose and intrinsics.
+
+![Automatic labels](docs/images/sample_labels.png)
 
 
 Status: project setup in progress
