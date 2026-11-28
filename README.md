@@ -8,4 +8,18 @@ Real-time image processing and computer vision pipeline, from camera to edge dep
 - Industrial module: GenICam camera acquisition and anomaly detection
 - Closed-loop scenario tests and image-replay regression tests in CI
 
+
+## Sample output
+
+One moment recorded by four synchronized cameras (CARLA Town10, 800×600):
+
+| RGB (model input) | Depth (near = dark, far = bright) |
+|---|---|
+| ![RGB](docs/images/sample_rgb.png) | ![Depth](docs/images/sample_depth.png) |
+| **Semantic segmentation (class per pixel)** | **Instance segmentation (one colour per object)** |
+| ![Semantic](docs/images/sample_semantic.png) | ![Instance](docs/images/sample_instance.png) |
+
+Recording settings and camera intrinsics: [docs/sample_meta.json](docs/sample_meta.json)
+
+
 Status: project setup in progress

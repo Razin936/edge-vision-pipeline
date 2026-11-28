@@ -1,0 +1,50 @@
+{
+  "created": "2026-11-28T17:36:52",
+  "carla_server_version": "0.9.16",
+  "carla_client_version": "0.9.16",
+  "map": "Carla/Maps/Town10HD_Opt",
+  "weather": {
+    "cloudiness": 20.0,
+    "precipitation": 0.0,
+    "precipitation_deposits": 0.0,
+    "wind_intensity": 10.0,
+    "sun_azimuth_angle": 300.0,
+    "sun_altitude_angle": 45.0,
+    "fog_density": 2.0,
+    "fog_distance": 0.75,
+    "wetness": 0.0
+  },
+  "fixed_delta_seconds": 0.05,
+  "warmup_ticks": 40,
+  "save_every": 5,
+  "num_samples": 100,
+  "vehicle": "vehicle.tesla.model3",
+  "spawn_index": 0,
+  "camera": {
+    "width": 800,
+    "height": 600,
+    "fov_deg": 90,
+    "mount_m": {
+      "x": 1.5,
+      "y": 0.0,
+      "z": 1.4
+    },
+    "intrinsics": {
+      "fx": 400.00000000000006,
+      "fy": 400.00000000000006,
+      "cx": 400.0,
+      "cy": 300.0
+    }
+  },
+  "sensors": {
+    "rgb": "sensor.camera.rgb",
+    "depth": "sensor.camera.depth",
+    "semantic": "sensor.camera.semantic_segmentation",
+    "instance": "sensor.camera.instance_segmentation"
+  },
+  "encodings": {
+    "depth": "raw RGB: depth_m = 1000 * (R + G*256 + B*65536) / (256**3 - 1)",
+    "semantic": "raw: class id in red channel",
+    "instance": "red = class id, green and blue = object id"
+  }
+}
