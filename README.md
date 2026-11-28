@@ -26,5 +26,10 @@ camera pose and intrinsics.
 
 ![Automatic labels](docs/images/sample_labels.png)
 
+Labels stay exact at night and in rain, because they come from segmentation, not from the image
+(Town03, heavy rain at night, frames saved every 4 m driven):
+
+![Night labels](docs/images/sample_labels_night.png)
+
 
 Status: project setup in progress

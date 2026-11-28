@@ -1,32 +1,33 @@
-"""Record synchronized RGB, depth, semantic and instance segmentation images from CARLA."""
+"""Record synchronized RGB, depth, semantic and instance segmentation images from CARLA.
 
+Example:
+    python carla_tools/record_dataset.py --town Town03_Opt --weather rain_night --samples 100
+"""
+
+import argparse
 import json
 import math
 import queue
+import random
 from datetime import datetime
 from pathlib import Path
 
 import carla
 from traffic import destroy_traffic, spawn_vehicles, spawn_walkers
 
-# ---------- Settings ----------
+# ---------- Fixed settings ----------
 HOST = "localhost"
 PORT = 2000
 TM_PORT = 8000
 
 IMAGE_W, IMAGE_H, FOV = 800, 600, 90
 CAMERA_MOUNT = carla.Transform(carla.Location(x=1.5, z=1.4))
-FIXED_DELTA = 0.05     # seconds per simulation step (20 FPS)
-WARMUP_TICKS = 40      # let the car start driving before recording
-SAVE_EVERY = 5         # save every 5th step (0.25 s apart), avoids near-identical frames
-NUM_SAMPLES = 100      # saved frames per run
-SPAWN_INDEX = 0
-SAVE_PREVIEWS = True   # extra human-viewable versions of depth and semantic images
-NUM_VEHICLES = 40      # background cars, trucks and bikes
-NUM_WALKERS = 30       # pedestrians
-MIN_SPEED = 0.5        # m/s, skip frames while our car is (almost) standing still
-MAX_STEPS = 5000       # safety stop if the car gets stuck
-SEED = 42              # same seed = same traffic layout = reproducible run
+FIXED_DELTA = 0.05      # seconds per simulation step (20 FPS)
+WARMUP_TICKS = 40       # let the car start driving before recording
+MIN_DISTANCE = 4.0      # metres the car must move between two saved frames (no near-duplicates)
+STEPS_PER_SAMPLE = 60   # safety stop: at most 60 steps (3 s) per requested sample on average
+SAVE_PREVIEWS = True    # extra human-viewable versions of depth and semantic images
+PEDESTRIAN_CROSS = 0.2  # share of pedestrians that also cross roads (not only at crossings)
 
 SENSORS = {
     "rgb": "sensor.camera.rgb",
@@ -35,7 +36,31 @@ SENSORS = {
     "instance": "sensor.camera.instance_segmentation",
 }
 
+WEATHER_PRESETS = {
+    "clear_noon": carla.WeatherParameters.ClearNoon,
+    "cloudy_noon": carla.WeatherParameters.CloudyNoon,
+    "wet_noon": carla.WeatherParameters.WetNoon,
+    "rain_noon": carla.WeatherParameters.HardRainNoon,
+    "clear_sunset": carla.WeatherParameters.ClearSunset,
+    "clear_night": carla.WeatherParameters.ClearNight,
+    "rain_night": carla.WeatherParameters.HardRainNight,
+    "fog": carla.WeatherParameters(cloudiness=70.0, fog_density=50.0, fog_distance=5.0,
+                                   fog_falloff=1.0, wetness=20.0, sun_altitude_angle=40.0),
+}
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Record a CARLA dataset run.")
+    parser.add_argument("--town", default=None, help="map to load, e.g. Town03_Opt (default: keep current map)")
+    parser.add_argument("--weather", default="clear_noon", choices=sorted(WEATHER_PRESETS))
+    parser.add_argument("--samples", type=int, default=100, help="number of frames to save")
+    parser.add_argument("--vehicles", type=int, default=40, help="background vehicles")
+    parser.add_argument("--walkers", type=int, default=60, help="pedestrians")
+    parser.add_argument("--seed", type=int, default=42, help="random seed for spawn points and traffic")
+    parser.add_argument("--spawn", type=int, default=None, help="ego spawn point index (default: random from seed)")
+    return parser.parse_args()
 
 
 def intrinsics(width, height, fov_deg):
@@ -68,15 +93,39 @@ def traffic_light_heads(world):
     return heads
 
 
+def spawn_ego(world, blueprints, rng, spawn_index):
+    """Spawn our car at the given spawn point, or at a random free one."""
+    spawn_points = world.get_map().get_spawn_points()
+    order = [spawn_index] if spawn_index is not None else rng.sample(range(len(spawn_points)), len(spawn_points))
+    bp = blueprints.find("vehicle.tesla.model3")
+    for index in order:
+        vehicle = world.try_spawn_actor(bp, spawn_points[index])
+        if vehicle is not None:
+            return vehicle, index
+    raise RuntimeError("Could not spawn the ego vehicle.")
+
+
 def main():
+    args = parse_args()
+    rng = random.Random(args.seed)
+    max_steps = max(5000, args.samples * STEPS_PER_SAMPLE)
+
     client = carla.Client(HOST, PORT)
-    client.set_timeout(20.0)
+    client.set_timeout(120.0)   # loading a new map can take a while
     world = client.get_world()
+    if args.town and not world.get_map().name.endswith(args.town):
+        print(f"Loading {args.town} ...")
+        world = client.load_world(args.town)
+    client.set_timeout(20.0)
+
+    town = world.get_map().name.split("/")[-1]
+    world.set_weather(WEATHER_PRESETS[args.weather])
     original_settings = world.get_settings()
     traffic_manager = client.get_trafficmanager(TM_PORT)
 
-    # Output folder for this run, e.g. data/raw/run_20261128_173500/
-    run_dir = REPO_ROOT / "data" / "raw" / datetime.now().strftime("run_%Y%m%d_%H%M%S")
+    # Output folder, e.g. data/raw/run_20261128_233500_Town03_Opt_rain_night/
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    run_dir = REPO_ROOT / "data" / "raw" / f"run_{stamp}_{town}_{args.weather}"
     folders = list(SENSORS) + (["depth_vis", "semantic_vis"] if SAVE_PREVIEWS else [])
     for name in folders:
         (run_dir / name).mkdir(parents=True, exist_ok=True)
@@ -92,22 +141,24 @@ def main():
         settings.fixed_delta_seconds = FIXED_DELTA
         world.apply_settings(settings)
         traffic_manager.set_synchronous_mode(True)
+        traffic_manager.set_random_device_seed(args.seed)
+        world.set_pedestrians_cross_factor(PEDESTRIAN_CROSS)
 
         # Ego vehicle on autopilot
         blueprints = world.get_blueprint_library()
-        spawn_point = world.get_map().get_spawn_points()[SPAWN_INDEX]
-        vehicle = world.try_spawn_actor(blueprints.find("vehicle.tesla.model3"), spawn_point)
-        if vehicle is None:
-            raise RuntimeError("Spawn point occupied. Change SPAWN_INDEX.")
+        vehicle, spawn_index = spawn_ego(world, blueprints, rng, args.spawn)
         actors.append(vehicle)
         vehicle.set_autopilot(True, traffic_manager.get_port())
 
         # Background traffic: other vehicles and pedestrians
-        traffic_manager.set_random_device_seed(SEED)
-        vehicle_ids = spawn_vehicles(client, world, traffic_manager, NUM_VEHICLES,
-                                     exclude_index=SPAWN_INDEX, seed=SEED)
-        walker_ids, controller_ids = spawn_walkers(client, world, NUM_WALKERS, seed=SEED)
-        print(f"Traffic: {len(vehicle_ids)} vehicles, {len(walker_ids)} pedestrians")
+        vehicle_ids = spawn_vehicles(client, world, traffic_manager, args.vehicles,
+                                     exclude_index=spawn_index, seed=args.seed)
+        walker_ids, controller_ids = spawn_walkers(client, world, args.walkers, seed=args.seed)
+        # Let the Traffic Manager switch vehicle lights on at night, in rain and fog
+        for car in [vehicle] + list(world.get_actors(vehicle_ids)):
+            traffic_manager.update_vehicle_lights(car, True)
+        print(f"{town} | {args.weather} | spawn {spawn_index} | "
+              f"{len(vehicle_ids)} vehicles, {len(walker_ids)} pedestrians")
 
         # Traffic light lamp heads do not move: save their 3D boxes once per run
         heads = traffic_light_heads(world)
@@ -127,19 +178,28 @@ def main():
             queues[name] = queue.Queue()
             camera.listen(queues[name].put)
 
-        print(f"Recording {NUM_SAMPLES} samples to {run_dir}")
-        poses = []   # camera pose of every saved frame
+        print(f"Recording {args.samples} samples to {run_dir}")
+        poses = []           # camera pose of every saved frame
+        last_location = None # where the car was at the last saved frame
+        distance_total = 0.0 # metres driven between saved frames
         saved = 0
         step = 0
-        while saved < NUM_SAMPLES and step < MAX_STEPS:
+        while saved < args.samples and step < max_steps:
             frame = world.tick()
             step += 1
             # Always read all four queues, so they never fill up
             data = {name: get_frame(q, frame) for name, q in queues.items()}
-            if step <= WARMUP_TICKS or step % SAVE_EVERY != 0:
+            if step <= WARMUP_TICKS:
                 continue
-            if vehicle.get_velocity().length() < MIN_SPEED:
-                continue   # car is standing (red light, traffic jam): frames would be duplicates
+
+            # Save only when the car has moved far enough since the last saved frame
+            location = vehicle.get_location()
+            if last_location is not None:
+                moved = location.distance(last_location)
+                if moved < MIN_DISTANCE:
+                    continue
+                distance_total += moved
+            last_location = location
 
             stem = f"{saved:06d}"
             data["rgb"].save_to_disk(str(run_dir / "rgb" / f"{stem}.png"))
@@ -158,10 +218,10 @@ def main():
 
             saved += 1
             if saved % 10 == 0:
-                print(f"Saved {saved}/{NUM_SAMPLES} (step {step})")
+                print(f"Saved {saved}/{args.samples} (step {step}, {distance_total:.0f} m driven)")
 
-        if saved < NUM_SAMPLES:
-            print(f"Stopped at MAX_STEPS: only {saved} samples saved.")
+        if saved < args.samples:
+            print(f"Stopped at {max_steps} steps: only {saved} samples saved.")
 
         (run_dir / "poses.jsonl").write_text("\n".join(json.dumps(p) for p in poses) + "\n")
 
@@ -170,18 +230,21 @@ def main():
             "created": datetime.now().isoformat(timespec="seconds"),
             "carla_server_version": client.get_server_version(),
             "carla_client_version": client.get_client_version(),
-            "map": world.get_map().name,
+            "town": town,
+            "weather_preset": args.weather,
             "weather": weather_to_dict(world.get_weather()),
             "fixed_delta_seconds": FIXED_DELTA,
             "warmup_ticks": WARMUP_TICKS,
-            "save_every": SAVE_EVERY,
+            "min_distance_m": MIN_DISTANCE,
+            "distance_driven_m": round(distance_total, 1),
             "num_samples": saved,
+            "steps": step,
             "vehicle": "vehicle.tesla.model3",
-            "spawn_index": SPAWN_INDEX,
-            "seed": SEED,
+            "spawn_index": spawn_index,
+            "seed": args.seed,
             "num_vehicles": len(vehicle_ids),
             "num_walkers": len(walker_ids),
-            "min_speed_mps": MIN_SPEED,
+            "pedestrian_cross_factor": PEDESTRIAN_CROSS,
             "camera": {
                 "width": IMAGE_W, "height": IMAGE_H, "fov_deg": FOV,
                 "mount_m": {"x": 1.5, "y": 0.0, "z": 1.4},
@@ -198,7 +261,7 @@ def main():
             },
         }
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
-        print(f"Done. {saved} samples and meta.json in {run_dir}")
+        print(f"Done. {saved} samples, {distance_total:.0f} m driven, meta.json in {run_dir}")
 
     finally:
         destroy_traffic(client, world, vehicle_ids, walker_ids, controller_ids)
