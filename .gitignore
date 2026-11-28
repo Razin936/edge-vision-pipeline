@@ -1,0 +1,19 @@
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Data, models, results (too big for Git; tracked with DVC later)
+data/
+runs/
+mlruns/
+*.pt
+*.onnx
+*.engine
+
+# Build output
+build/
+
+# Editor / OS
+.vscode/
+Thumbs.db
