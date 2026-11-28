@@ -1,5 +1,5 @@
 {
-  "created": "2026-11-28T17:36:52",
+  "created": "2026-11-28T18:03:42",
   "carla_server_version": "0.9.16",
   "carla_client_version": "0.9.16",
   "map": "Carla/Maps/Town10HD_Opt",
@@ -20,6 +20,10 @@
   "num_samples": 100,
   "vehicle": "vehicle.tesla.model3",
   "spawn_index": 0,
+  "seed": 42,
+  "num_vehicles": 40,
+  "num_walkers": 29,
+  "min_speed_mps": 0.5,
   "camera": {
     "width": 800,
     "height": 600,

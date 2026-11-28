@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 import carla
+from traffic import destroy_traffic, spawn_vehicles, spawn_walkers
 
 # ---------- Settings ----------
 HOST = "localhost"
@@ -21,6 +22,11 @@ SAVE_EVERY = 5         # save every 5th step (0.25 s apart), avoids near-identic
 NUM_SAMPLES = 100      # saved frames per run
 SPAWN_INDEX = 0
 SAVE_PREVIEWS = True   # extra human-viewable versions of depth and semantic images
+NUM_VEHICLES = 40      # background cars, trucks and bikes
+NUM_WALKERS = 30       # pedestrians
+MIN_SPEED = 0.5        # m/s, skip frames while our car is (almost) standing still
+MAX_STEPS = 5000       # safety stop if the car gets stuck
+SEED = 42              # same seed = same traffic layout = reproducible run
 
 SENSORS = {
     "rgb": "sensor.camera.rgb",
@@ -67,6 +73,7 @@ def main():
 
     actors = []   # everything we spawn, destroyed at the end
     cameras = []
+    vehicle_ids, walker_ids, controller_ids = [], [], []
 
     try:
         # Synchronous mode for simulator and Traffic Manager
@@ -85,6 +92,13 @@ def main():
         actors.append(vehicle)
         vehicle.set_autopilot(True, traffic_manager.get_port())
 
+        # Background traffic: other vehicles and pedestrians
+        traffic_manager.set_random_device_seed(SEED)
+        vehicle_ids = spawn_vehicles(client, world, traffic_manager, NUM_VEHICLES,
+                                     exclude_index=SPAWN_INDEX, seed=SEED)
+        walker_ids, controller_ids = spawn_walkers(client, world, NUM_WALKERS, seed=SEED)
+        print(f"Traffic: {len(vehicle_ids)} vehicles, {len(walker_ids)} pedestrians")
+
         # Four cameras with identical size, FOV and position, so their pixels line up
         queues = {}
         for name, blueprint_id in SENSORS.items():
@@ -101,13 +115,15 @@ def main():
         print(f"Recording {NUM_SAMPLES} samples to {run_dir}")
         saved = 0
         step = 0
-        while saved < NUM_SAMPLES:
+        while saved < NUM_SAMPLES and step < MAX_STEPS:
             frame = world.tick()
             step += 1
             # Always read all four queues, so they never fill up
             data = {name: get_frame(q, frame) for name, q in queues.items()}
             if step <= WARMUP_TICKS or step % SAVE_EVERY != 0:
                 continue
+            if vehicle.get_velocity().length() < MIN_SPEED:
+                continue   # car is standing (red light, traffic jam): frames would be duplicates
 
             stem = f"{saved:06d}"
             data["rgb"].save_to_disk(str(run_dir / "rgb" / f"{stem}.png"))
@@ -121,7 +137,10 @@ def main():
                                               carla.ColorConverter.CityScapesPalette)
             saved += 1
             if saved % 10 == 0:
-                print(f"Saved {saved}/{NUM_SAMPLES}")
+                print(f"Saved {saved}/{NUM_SAMPLES} (step {step})")
+
+        if saved < NUM_SAMPLES:
+            print(f"Stopped at MAX_STEPS: only {saved} samples saved.")
 
         # Metadata: everything needed to understand and reproduce this run
         meta = {
@@ -136,6 +155,10 @@ def main():
             "num_samples": saved,
             "vehicle": "vehicle.tesla.model3",
             "spawn_index": SPAWN_INDEX,
+            "seed": SEED,
+            "num_vehicles": len(vehicle_ids),
+            "num_walkers": len(walker_ids),
+            "min_speed_mps": MIN_SPEED,
             "camera": {
                 "width": IMAGE_W, "height": IMAGE_H, "fov_deg": FOV,
                 "mount_m": {"x": 1.5, "y": 0.0, "z": 1.4},
@@ -152,6 +175,7 @@ def main():
         print(f"Done. {saved} samples and meta.json in {run_dir}")
 
     finally:
+        destroy_traffic(client, world, vehicle_ids, walker_ids, controller_ids)
         for camera in cameras:
             camera.stop()
         for actor in reversed(actors):
