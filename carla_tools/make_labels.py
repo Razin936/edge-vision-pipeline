@@ -33,7 +33,7 @@ MIN_PIXELS = 50        # instance objects: minimum visible pixels
 MIN_SIDE = 6           # instance objects: minimum box width and height in pixels
 SIGN_MIN_SIDE = 8      # traffic signs: minimum width and height
 SIGN_MAX_ASPECT = 3.0  # traffic signs: reject boxes more than 3x taller than wide (or wider than tall)
-TL_MIN_SIDE = 4        # traffic light heads: minimum width and height
+TL_MIN_SIDE = 6        # traffic light heads: minimum width and height
 TL_MIN_VISIBLE = 0.2   # traffic light heads: at least 20% of the box must be traffic-light pixels
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
