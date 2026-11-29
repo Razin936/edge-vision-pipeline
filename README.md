@@ -59,4 +59,17 @@ Data is versioned with DVC: Git stores the fingerprints (`data/raw.dvc`, `dvc.lo
 the pipeline is defined in `dvc.yaml`.
 
 
+## Classical baseline (C++ / OpenCV)
+
+First C++ OpenCV program (`classical/`, CMake, C++20, OpenCV 5.1.0). It loads a CARLA frame, converts it to grey, blurs it and runs Canny edge detection. This takes about 8 ms on 800 x 600 on a laptop CPU.
+
+![Canny edges](docs/images/sample_edges.png)
+
+Edges alone also pick up buildings, trees and puddles. Next: region of interest and bird's-eye view for lane detection.
+
+Build:
+    cmake -S classical -B classical\build
+    cmake --build classical\build --config Release
+
+
 Status: project setup in progress
