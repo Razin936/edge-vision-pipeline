@@ -1,9 +1,11 @@
 // Lane line search on the bird's-eye mask: start points from a column histogram, sliding windows,
 // then a polynomial fit x = a z^2 + b z + c in metres (x to the right, z ahead of the camera).
+// Afterwards, plausibility checks remove lines that cannot be real lane lines.
 #pragma once
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
 #include <vector>
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
@@ -26,9 +28,22 @@ struct LaneFitConfig {
     double minSpanForCurveM = 8.0;  // fit a curve only if the points cover at least 8 m, else a straight line
 };
 
+// What to do when the two lines together are not a plausible lane
+enum class ConflictPolicy { Off, DropWeaker, DropBoth };
+
+struct PlausibilityConfig {
+    double minRadiusM = 15.0;       // curves tighter than this at 10 m are bad fits, not roads
+    double minWidthM = 2.5;         // lane width at 5 m must be 2.5 to 4.5 m
+    double maxWidthM = 4.5;
+    double maxWidthChangeM = 0.6;   // parallel: width at 10 and 15 m within 0.6 m of the width at 5 m,
+                                    // checked only where both lines have paint (no judging extrapolation)
+    ConflictPolicy policy = ConflictPolicy::Off;   // measured: removes ~3 correct lines per wrong one, so off
+};
+
 // One lane line: x = a z^2 + b z + c (metres)
 struct LaneLine {
     double a = 0.0, b = 0.0, c = 0.0;
+    double maxZ = 0.0;                 // farthest paint point used for the fit: the line is supported up to here
     std::vector<cv::Point2d> points;   // paint points used for the fit, (x, z) in metres
     std::vector<cv::Rect> windows;     // search windows in bird's-eye pixels, for drawing
     double x(double z) const { return (a * z + b) * z + c; }
@@ -79,6 +94,7 @@ inline bool fitLine(const std::vector<cv::Point2d>& pts, const LaneFitConfig& cf
     line.a = curve ? coef.at<double>(0) : 0.0;
     line.b = coef.at<double>(curve ? 1 : 0);
     line.c = coef.at<double>(curve ? 2 : 1);
+    line.maxZ = hi->y;
     return true;
 }
 
@@ -161,6 +177,46 @@ inline LaneResult findLanes(const cv::Mat& mask, const BevConfig& bev, const Lan
     if (const int col = findStart(mask, bev, cfg, true); col >= 0) result.left = traceLine(mask, bev, cfg, col);
     if (const int col = findStart(mask, bev, cfg, false); col >= 0) result.right = traceLine(mask, bev, cfg, col);
     return result;
+}
+
+// Removes lines that cannot be real lane lines. Returns the reasons ("" if nothing was removed).
+inline std::string applyPlausibility(LaneResult& lanes, const PlausibilityConfig& cfg) {
+    if (cfg.policy == ConflictPolicy::Off) return "";
+    std::string reasons;
+
+    // Single line: not too curved
+    if (lanes.left && lanes.left->radius(10.0) < cfg.minRadiusM) {
+        lanes.left.reset();
+        reasons += "left too curved; ";
+    }
+    if (lanes.right && lanes.right->radius(10.0) < cfg.minRadiusM) {
+        lanes.right.reset();
+        reasons += "right too curved; ";
+    }
+
+    // Pair: realistic width and roughly parallel, only where both lines are supported by paint
+    if (lanes.left && lanes.right) {
+        const double width5 = lanes.right->x(5.0) - lanes.left->x(5.0);
+        const double supported = std::min(lanes.left->maxZ, lanes.right->maxZ);
+        bool plausible = width5 >= cfg.minWidthM && width5 <= cfg.maxWidthM;
+        for (double z : {10.0, 15.0}) {
+            if (z > supported) continue;   // beyond the paint of one line: extrapolation, do not judge
+            const double width = lanes.right->x(z) - lanes.left->x(z);
+            if (std::abs(width - width5) > cfg.maxWidthChangeM) plausible = false;
+        }
+        if (!plausible) {
+            reasons += "width or parallel check failed; ";
+            if (cfg.policy == ConflictPolicy::DropBoth) {
+                lanes.left.reset();
+                lanes.right.reset();
+            } else if (lanes.left->points.size() < lanes.right->points.size()) {
+                lanes.left.reset();
+            } else {
+                lanes.right.reset();
+            }
+        }
+    }
+    return reasons;
 }
 
 }  // namespace ev

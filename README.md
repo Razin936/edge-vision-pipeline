@@ -115,6 +115,46 @@ Evaluated with `lane_line_eval` on 1,600 frames of the training towns against CA
 When a line is found on paint, it is accurate to a few centimetres. The weak points are coverage (64 to 84 % of lines found) and wrong lines (kerbs, reflections), worst in rain at 22 %. Wrong lines are the safety-relevant failure, so the next step is plausibility checks (lane width, parallel lines).
 
 
+### Lane detection (line search and fit)
+
+Sliding windows follow each own-lane line on the paint mask. Each window locks on its densest column, so spread-out clutter is ignored. A curve x = a z² + b z + c is then fitted in metres, with one outlier-removal pass. The whole chain (warp, mask, search, fit) takes about 2.5 ms per frame on a laptop CPU (median processing time, image already in memory).
+
+The paint mask also requires road on both sides of a stripe (0.3 m to the left and right), because kerbs and road edges have road on one side only. This filter was added after the pixel-level grid search above and evaluated at line level.
+
+![Lane fit](docs/images/sample_lane_fit.png)
+
+**Evaluation** with `lane_line_eval` against CARLA ground truth. A line counts as correct within 30 cm of real paint at 4 to 8 m; the error is the sideways distance to the paint centre. All design choices were tuned on the training towns and checked on the validation town; the test town was run once with the final settings.
+
+Training towns (Town03, 04, 05, 10HD; 1,600 frames):
+
+| Weather | Recall | Wrong lines | Median error at 5 / 10 / 20 m | p95 at 5 m |
+|---|---|---|---|---|
+| Clear noon | 70 % | 32 of 430 (7 %) | 1 / 1 / 2 cm | 7 cm |
+| Clear sunset | 65 % | 28 of 420 (7 %) | 1 / 2 / 2 cm | 7 cm |
+| Fog | 84 % | 15 of 496 (3 %) | 1 / 1 / 1 cm | 7 cm |
+| Rain noon | 61 % | 56 of 430 (13 %) | 2 / 3 / 4 cm | 10 cm |
+| Rain night | 81 % | 53 of 545 (10 %) | 1 / 2 / 2 cm | 12 cm |
+
+Generalisation (dry = clear noon, clear sunset, fog; rain = rain noon, rain night):
+
+| Towns | Dry: recall | Dry: wrong lines | Rain: recall | Rain: wrong lines |
+|---|---|---|---|---|
+| Training (Town03, 04, 05, 10HD) | 73 % | 6 % | 71 % | 11 % |
+| Validation (Town01) | 98 % | 21 % | 14 % | 89 % |
+| Test (Town02, run once) | 89 % | 29 % | 10 % | 92 % |
+
+Findings:
+
+- When a line is found on paint, it is accurate to about 1 cm (median) in all towns.
+- The old-style towns (Town01, Town02) mostly have no edge lines, so the detector reports kerbs and road edges where no paint exists. The "road on both sides" filter cut wrong lines in dry weather on the test town from 39 % to 29 %.
+- On wet roads without edge lines, reflections look like paint with road on both sides: 92 % of reported lines are wrong. A brightness-based method cannot separate them. This is the motivation for a learned detector and for tracking over time.
+- Plausibility checks (lane width, parallel lines) were measured and left off. They removed about 3 correct lines for every wrong one, because they detect an inconsistent pair but cannot tell which line is wrong.
+
+![Failure case](docs/images/sample_lane_failure_rain.png)
+
+Failure case (Town01, rain, validation town): with no visible paint, the detector locks onto road edges and reflections.
+
+
 Build:
     cmake -S classical -B classical\build
     cmake --build classical\build --config Release

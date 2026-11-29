@@ -1,5 +1,6 @@
-// Evaluates the full lane detection (warp, mask, line search, fit) against CARLA ground truth, per weather.
+// Evaluates the full lane detection (warp, mask, line search, fit, plausibility) against CARLA ground truth.
 // For each detected line: is it on real paint, and how far (cm) is it from the paint centre at 5, 10, 20 m.
+// Compares three strategies: no plausibility checks, checks dropping the weaker line, checks dropping both.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -28,6 +30,10 @@ constexpr int MIN_TRUTH_PIXELS = 20;     // true paint pixels needed to say "a l
 const std::vector<double> DISTANCES = {5.0, 10.0, 20.0};
 const std::vector<double> CHECK_DISTANCES = {4.0, 6.0, 8.0};   // near distances for the "on paint" check
 const std::vector<std::string> WEATHERS = {"clear_noon", "clear_sunset", "fog", "rain_noon", "rain_night"};
+const std::vector<std::pair<std::string, ev::ConflictPolicy>> MODES = {
+    {"no checks", ev::ConflictPolicy::Off},
+    {"checks, drop weaker line", ev::ConflictPolicy::DropWeaker},
+    {"checks, drop both lines", ev::ConflictPolicy::DropBoth}};
 
 struct Stats {
     int truthLines = 0;   // own-lane lines present in ground truth
@@ -101,6 +107,28 @@ void scoreLine(const std::optional<ev::LaneLine>& line, bool truthPresent, const
     }
 }
 
+void printTable(const std::map<std::string, Stats>& byWeather) {
+    std::cout << "weather       true  found  on paint  wrong  recall   median error cm at 5/10/20 m   p95 at 5 m\n";
+    for (const auto& w : WEATHERS) {
+        const auto found = byWeather.find(w);
+        if (found == byWeather.end()) continue;
+        const Stats& s = found->second;
+        const double recall = s.truthLines > 0 ? 100.0 * s.onPaint / s.truthLines : 0.0;
+        const auto med = [&](double z) {
+            auto it = s.errorsCm.find(z);
+            return it == s.errorsCm.end() ? -1.0 : percentile(it->second, 0.5);
+        };
+        const auto it5 = s.errorsCm.find(5.0);
+        const double p95 = it5 == s.errorsCm.end() ? -1.0 : percentile(it5->second, 0.95);
+        std::cout << std::left << std::setw(13) << w << std::right
+                  << std::setw(5) << s.truthLines << std::setw(7) << s.found
+                  << std::setw(10) << s.onPaint << std::setw(7) << (s.found - s.onPaint)
+                  << std::setw(7) << recall << " %"
+                  << std::setw(12) << med(5.0) << " / " << med(10.0) << " / " << med(20.0)
+                  << std::setw(18) << p95 << "\n";
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -133,7 +161,7 @@ int main(int argc, char** argv) {
     const ev::BevConfig bev;
     const ev::LaneMaskConfig maskCfg;
     const ev::LaneFitConfig fitCfg;
-    std::map<std::string, Stats> stats;
+    std::vector<std::map<std::string, Stats>> stats(MODES.size());   // per mode, per weather
     cv::Mat valid;
     int totalFrames = 0;
     const auto start = std::chrono::steady_clock::now();
@@ -157,40 +185,55 @@ int main(int argc, char** argv) {
             cv::Mat top = ev::warpToBev(rgb, cam, bev);
             cv::Mat mask = ev::laneMask(top, maskCfg);
             cv::bitwise_and(mask, valid, mask);
-            const ev::LaneResult lanes = ev::findLanes(mask, bev, fitCfg);
+            const ev::LaneResult detected = ev::findLanes(mask, bev, fitCfg);
 
             // Ground truth: road-marking pixels in the same top view
             cv::Mat tags, truth;
             cv::extractChannel(ev::warpToBev(semantic, cam, bev, cv::INTER_NEAREST), tags, 2);
             cv::compare(tags, ROAD_LINE_TAG, truth, cv::CMP_EQ);
             cv::bitwise_and(truth, valid, truth);
+            const bool truthLeft = truthLineOnSide(truth, bev, fitCfg, true);
+            const bool truthRight = truthLineOnSide(truth, bev, fitCfg, false);
 
-            Stats& s = stats[weather];
-            scoreLine(lanes.left, truthLineOnSide(truth, bev, fitCfg, true), truth, bev, s);
-            scoreLine(lanes.right, truthLineOnSide(truth, bev, fitCfg, false), truth, bev, s);
+            // Same detection, scored under each plausibility strategy
+            for (size_t m = 0; m < MODES.size(); ++m) {
+                ev::LaneResult lanes = detected;
+                ev::PlausibilityConfig plausCfg;
+                plausCfg.policy = MODES[m].second;
+                ev::applyPlausibility(lanes, plausCfg);
+                Stats& s = stats[m][weather];
+                scoreLine(lanes.left, truthLeft, truth, bev, s);
+                scoreLine(lanes.right, truthRight, truth, bev, s);
+            }
             ++totalFrames;
         }
         std::cout << key << ": " << frames.size() << " frames\n";
     }
 
-    std::cout << std::fixed << std::setprecision(0)
-              << "\nweather       true  found  on paint  wrong  recall   median error cm at 5/10/20 m   p95 at 5 m\n";
-    for (const auto& w : WEATHERS) {
-        const Stats& s = stats[w];
-        const double recall = s.truthLines > 0 ? 100.0 * s.onPaint / s.truthLines : 0.0;
-        const auto med = [&](double z) {
-            auto it = s.errorsCm.find(z);
-            return it == s.errorsCm.end() ? -1.0 : percentile(it->second, 0.5);
-        };
-        const auto it5 = s.errorsCm.find(5.0);
-        const double p95 = it5 == s.errorsCm.end() ? -1.0 : percentile(it5->second, 0.95);
-        std::cout << std::left << std::setw(13) << w << std::right
-                  << std::setw(5) << s.truthLines << std::setw(7) << s.found
-                  << std::setw(10) << s.onPaint << std::setw(7) << (s.found - s.onPaint)
-                  << std::setw(7) << recall << " %"
-                  << std::setw(12) << med(5.0) << " / " << med(10.0) << " / " << med(20.0)
-                  << std::setw(18) << p95 << "\n";
+    std::cout << std::fixed << std::setprecision(0);
+    for (size_t m = 0; m < MODES.size(); ++m) {
+        std::cout << "\n=== " << MODES[m].first << " ===\n";
+        printTable(stats[m]);
     }
+
+    // Summary over all weathers
+    std::cout << "\nSummary over all weathers:\n"
+              << "strategy                     found   wrong   wrong %   recall\n";
+    for (size_t m = 0; m < MODES.size(); ++m) {
+        int truthLines = 0, found = 0, onPaint = 0;
+        for (const auto& [w, s] : stats[m]) {
+            truthLines += s.truthLines;
+            found += s.found;
+            onPaint += s.onPaint;
+        }
+        const int wrong = found - onPaint;
+        std::cout << std::left << std::setw(27) << MODES[m].first << std::right
+                  << std::setw(7) << found << std::setw(8) << wrong
+                  << std::setw(9) << std::setprecision(1) << (found > 0 ? 100.0 * wrong / found : 0.0) << " %"
+                  << std::setw(8) << (truthLines > 0 ? 100.0 * onPaint / truthLines : 0.0) << " %\n"
+                  << std::setprecision(0);
+    }
+
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::cout << totalFrames << " frames in " << std::setprecision(1) << seconds << " s\n";
     return 0;
