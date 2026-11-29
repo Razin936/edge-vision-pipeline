@@ -3,8 +3,8 @@
 __pycache__/
 *.pyc
 
-# Data, models, results (too big for Git; tracked with DVC later)
-data/
+# Data, models, results (too big for Git; tracked with DVC)
+# data/ is managed by DVC: DVC adds its own ignore rules in data/.gitignore
 runs/
 mlruns/
 *.pt
