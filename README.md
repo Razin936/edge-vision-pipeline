@@ -31,5 +31,16 @@ Labels stay exact at night and in rain, because they come from segmentation, not
 
 ![Night labels](docs/images/sample_labels_night.png)
 
+## Dataset
+
+2,400 automatically labelled frames from 30 recordings: 6 CARLA towns × 5 conditions
+(clear noon, rain, fog, sunset, rain at night), one frame every 4 m driven.
+
+Split by town, so validation and test use streets the model has never seen:
+train = Town03, 04, 05, 10HD (1,400 images, at most 10% without objects),
+validation = Town01 (400), test = Town02 (400).
+
+Full class counts per split, town and weather: [docs/dataset_stats.md](docs/dataset_stats.md)
+
 
 Status: project setup in progress
