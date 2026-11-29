@@ -96,6 +96,25 @@ Low precision in rain and at sunset comes from reflections on the road surface, 
 
 Green: correct, red: false alarm, blue: missed (rain, Town10HD).
 
+### Lane detection (line search and fit)
+
+Sliding windows follow each own-lane line on the paint mask. Each window locks on its densest column, so spread-out clutter is ignored. A curve x = a z² + b z + c is then fitted in metres, with one outlier-removal pass. The whole chain (warp, mask, search, fit) takes about 2.5 ms per frame on a laptop CPU.
+
+![Lane fit](docs/images/sample_lane_fit.png)
+
+Evaluated with `lane_line_eval` on 1,600 frames of the training towns against CARLA ground truth. A line counts as correct within 30 cm of real paint; the error is the sideways distance to the paint centre.
+
+| Weather | Recall | Wrong lines | Median error at 5 / 10 / 20 m | p95 at 5 m |
+|---|---|---|---|---|
+| Clear noon | 68 % | 52 of 438 (12 %) | 1 / 1 / 2 cm | 8 cm |
+| Clear sunset | 64 % | 41 of 431 (10 %) | 1 / 2 / 2 cm | 8 cm |
+| Fog | 84 % | 18 of 499 (4 %) | 1 / 1 / 1 cm | 7 cm |
+| Rain noon | 65 % | 109 of 505 (22 %) | 2 / 4 / 6 cm | 14 cm |
+| Rain night | 82 % | 54 of 552 (10 %) | 1 / 2 / 2 cm | 13 cm |
+
+When a line is found on paint, it is accurate to a few centimetres. The weak points are coverage (64 to 84 % of lines found) and wrong lines (kerbs, reflections), worst in rain at 22 %. Wrong lines are the safety-relevant failure, so the next step is plausibility checks (lane width, parallel lines).
+
+
 Build:
     cmake -S classical -B classical\build
     cmake --build classical\build --config Release

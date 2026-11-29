@@ -22,3 +22,9 @@ target_link_libraries(lane_pixels PRIVATE ${OpenCV_LIBS})
 
 add_executable(lane_eval src/lane_eval.cpp)
 target_link_libraries(lane_eval PRIVATE ${OpenCV_LIBS})
+
+add_executable(lane_fit src/lane_fit.cpp)
+target_link_libraries(lane_fit PRIVATE ${OpenCV_LIBS})
+
+add_executable(lane_line_eval src/lane_line_eval.cpp)
+target_link_libraries(lane_line_eval PRIVATE ${OpenCV_LIBS})
