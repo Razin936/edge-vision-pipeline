@@ -10,3 +10,9 @@ message(STATUS "OpenCV ${OpenCV_VERSION} found in ${OpenCV_DIR}")
 
 add_executable(hello_opencv src/hello_opencv.cpp)
 target_link_libraries(hello_opencv PRIVATE ${OpenCV_LIBS})
+
+add_executable(birds_eye src/birds_eye.cpp)
+target_link_libraries(birds_eye PRIVATE ${OpenCV_LIBS})
+
+add_executable(check_geometry src/check_geometry.cpp)
+target_link_libraries(check_geometry PRIVATE ${OpenCV_LIBS})

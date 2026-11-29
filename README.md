@@ -65,7 +65,17 @@ First C++ OpenCV program (`classical/`, CMake, C++20, OpenCV 5.1.0). It loads a 
 
 ![Canny edges](docs/images/sample_edges.png)
 
-Edges alone also pick up buildings, trees and puddles. Next: region of interest and bird's-eye view for lane detection.
+Edges alone also pick up buildings, trees and puddles, so lane detection works on a bird's-eye view of the road instead.
+
+### Bird's-eye view (inverse perspective mapping)
+
+The top view is computed from the known camera geometry (height 1.4 m, fx = fy = 400, cx = 400, cy = 300, no tilt), not from hand-picked points. It covers 16 m width and 3 to 30 m ahead at 20 px per metre (1 px = 5 cm). The warp takes 0.22 ms (median of 100 runs, worst 1.9 ms).
+
+![Bird's-eye view](docs/images/sample_bev.png)
+
+Left: camera image with the mapped road area (green). Right: top view with a metre grid (yellow = camera centre line). The black triangles are outside the 90 degree field of view.
+
+**Geometry check against ground truth** (`check_geometry`): for every road pixel, CARLA depth gives the true distance, which gives the camera height under the flat-road model. All distance bands from 2 to 17 m give 1.40 m (difference from the model: 0.2 cm), so the camera height and zero pitch are confirmed.
 
 Build:
     cmake -S classical -B classical\build
