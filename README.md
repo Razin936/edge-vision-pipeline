@@ -43,4 +43,20 @@ validation = Town01 (400), test = Town02 (400).
 Full class counts per split, town and weather: [docs/dataset_stats.md](docs/dataset_stats.md)
 
 
+## Reproduce
+
+```powershell
+python -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install carla==0.9.16 numpy opencv-python pygame dvc
+# Record all 30 runs (CARLA 0.9.16 server running):
+python carla_tools/batch_record.py
+dvc add data/raw
+# Build the YOLO dataset and statistics (only re-runs what changed):
+dvc repro
+```
+
+Data is versioned with DVC: Git stores the fingerprints (`data/raw.dvc`, `dvc.lock`),
+the pipeline is defined in `dvc.yaml`.
+
+
 Status: project setup in progress

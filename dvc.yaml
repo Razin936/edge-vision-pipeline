@@ -1,0 +1,17 @@
+stages:
+  build_dataset:
+    cmd: python carla_tools/build_dataset.py
+    deps:
+      - carla_tools/build_dataset.py
+      - data/raw
+    outs:
+      - data/yolo
+
+  stats:
+    cmd: python carla_tools/dataset_stats.py
+    deps:
+      - carla_tools/dataset_stats.py
+      - data/raw
+    outs:
+      - docs/dataset_stats.md:
+          cache: false
