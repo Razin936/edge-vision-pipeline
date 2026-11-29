@@ -16,3 +16,9 @@ target_link_libraries(birds_eye PRIVATE ${OpenCV_LIBS})
 
 add_executable(check_geometry src/check_geometry.cpp)
 target_link_libraries(check_geometry PRIVATE ${OpenCV_LIBS})
+
+add_executable(lane_pixels src/lane_pixels.cpp)
+target_link_libraries(lane_pixels PRIVATE ${OpenCV_LIBS})
+
+add_executable(lane_eval src/lane_eval.cpp)
+target_link_libraries(lane_eval PRIVATE ${OpenCV_LIBS})

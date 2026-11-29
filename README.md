@@ -77,6 +77,25 @@ Left: camera image with the mapped road area (green). Right: top view with a met
 
 **Geometry check against ground truth** (`check_geometry`): for every road pixel, CARLA depth gives the true distance, which gives the camera height under the flat-road model. All distance bands from 2 to 17 m give 1.40 m (difference from the model: 0.2 cm), so the camera height and zero pitch are confirmed.
 
+
+### Lane pixel mask
+
+A pixel counts as lane paint if it is a thin bright stripe (at least 24 grey levels brighter than the road within 0.75 m) or a thin yellow stripe (yellow colour and narrower than 0.75 m, which removes yellow cars). The thresholds come from a grid search over 1,600 frames of the training towns (`lane_eval`), scored against CARLA ground truth on the road surface with 10 cm tolerance:
+
+| Weather | Precision | Recall |
+|---|---|---|
+| Clear noon | 79 % | 66 % |
+| Clear sunset | 33 % | 76 % |
+| Fog | 91 % | 83 % |
+| Rain noon | 15 % | 72 % |
+| Rain night | 41 % | 80 % |
+
+Low precision in rain and at sunset comes from reflections on the road surface, which look like paint. A threshold relative to road brightness was tested and gave no gain, so it is switched off. Clutter off the road (sidewalks, cars) is handled by the line search.
+
+![Lane pixels](docs/images/sample_lane_pixels.png)
+
+Green: correct, red: false alarm, blue: missed (rain, Town10HD).
+
 Build:
     cmake -S classical -B classical\build
     cmake --build classical\build --config Release
