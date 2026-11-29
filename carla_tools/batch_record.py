@@ -54,16 +54,26 @@ def main():
         record = subprocess.run([sys.executable, str(TOOLS / "record_dataset.py"),
                                  "--town", town, "--weather", weather,
                                  "--samples", str(SAMPLES_PER_RUN), "--seed", str(seed)])
-        run_dir = newest_run()
-        ok = (record.returncode == 0 and run_dir is not None and run_dir != before
-              and (run_dir / "meta.json").exists())
-        if ok:
+        newest = newest_run()
+        run_dir = newest if newest is not None and newest != before else None
+
+        # meta.json is written only at the very end of a complete recording, so it is the success signal.
+        # (The CARLA client can exit with a non-zero code on Windows even after finishing cleanly.)
+        recorded = run_dir is not None and (run_dir / "meta.json").exists()
+        if record.returncode != 0:
+            print(f"Note: recorder exit code {record.returncode}, "
+                  f"meta.json {'present' if recorded else 'missing'}.", flush=True)
+
+        labelled = False
+        if recorded:
             label = subprocess.run([sys.executable, str(TOOLS / "make_labels.py"), str(run_dir)])
-            ok = label.returncode == 0
+            labelled = label.returncode == 0
+        ok = recorded and labelled
 
         entry = {"town": town, "weather": weather, "seed": seed,
-                 "run": run_dir.name if run_dir and run_dir != before else None,
+                 "run": run_dir.name if run_dir else None,
                  "status": "ok" if ok else "failed",
+                 "record_exit_code": record.returncode,
                  "minutes": round((time.time() - start) / 60, 1)}
         with LOG_FILE.open("a") as log:
             log.write(json.dumps(entry) + "\n")
