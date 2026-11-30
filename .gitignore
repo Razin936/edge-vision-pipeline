@@ -18,3 +18,4 @@ build/
 # Editor / OS
 .vscode/
 Thumbs.db
+data/raw_tl/

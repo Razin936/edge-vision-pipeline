@@ -1,8 +1,14 @@
-"""Record the full dataset: every town x weather combination, then label each run.
+"""Record a batch of CARLA runs: every town x weather combination, then label each run.
 
-Resumable: finished runs are written to data/raw/batch_log.jsonl and skipped on restart.
+Default (no options): the YOLO dataset in data/raw, 6 towns x 5 weathers x 80 samples, seeds 1000+.
+Traffic-light batch (own folder, so data/raw stays untouched):
+    python carla_tools/batch_record.py --out data/raw_tl --seed-base 2000
+        --towns Town01_Opt Town02_Opt Town03_Opt Town05_Opt Town10HD_Opt
+
+Resumable: finished runs are written to <out>/batch_log.jsonl and skipped on restart.
 """
 
+import argparse
 import json
 import subprocess
 import sys
@@ -10,20 +16,28 @@ import time
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-RAW_DIR = TOOLS.parent / "data" / "raw"
-LOG_FILE = RAW_DIR / "batch_log.jsonl"
+REPO_ROOT = TOOLS.parent
 
 TOWNS = ["Town01_Opt", "Town02_Opt", "Town03_Opt", "Town04_Opt", "Town05_Opt", "Town10HD_Opt"]
 WEATHERS = ["clear_noon", "rain_noon", "fog", "clear_sunset", "rain_night"]
-SAMPLES_PER_RUN = 80
 MAX_FAILURES_IN_ROW = 3   # stop if CARLA seems to have crashed
 
 
-def load_done():
+def parse_args():
+    parser = argparse.ArgumentParser(description="Record and label a batch of CARLA runs.")
+    parser.add_argument("--out", default="data/raw", help="output folder, relative to the repo (default: data/raw)")
+    parser.add_argument("--towns", nargs="+", default=TOWNS, help="maps to record (default: all six)")
+    parser.add_argument("--weathers", nargs="+", default=WEATHERS, help="weather presets (default: all five)")
+    parser.add_argument("--samples", type=int, default=80, help="frames per run (default: 80)")
+    parser.add_argument("--seed-base", type=int, default=1000, help="run number i gets seed seed_base + i")
+    return parser.parse_args()
+
+
+def load_done(log_file):
     """(town, weather) pairs that already finished successfully."""
     done = set()
-    if LOG_FILE.exists():
-        for line in LOG_FILE.read_text().splitlines():
+    if log_file.exists():
+        for line in log_file.read_text().splitlines():
             if line.strip():
                 entry = json.loads(line)
                 if entry["status"] == "ok":
@@ -31,30 +45,37 @@ def load_done():
     return done
 
 
-def newest_run():
-    runs = sorted(p for p in RAW_DIR.glob("run_*") if p.is_dir())
+def newest_run(raw_dir):
+    runs = sorted(p for p in raw_dir.glob("run_*") if p.is_dir())
     return runs[-1] if runs else None
 
 
 def main():
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    plan = [(town, weather) for town in TOWNS for weather in WEATHERS]   # grouped by town: each map loads once
-    done = load_done()
-    print(f"Plan: {len(plan)} runs, {len(done)} already done, {len(plan) - len(done)} to record.")
+    args = parse_args()
+    raw_dir = REPO_ROOT / args.out
+    log_file = raw_dir / "batch_log.jsonl"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    plan = [(town, weather) for town in args.towns for weather in args.weathers]   # grouped by town: each map loads once
+    done = load_done(log_file)
+    todo = sum(1 for p in plan if p not in done)
+    print(f"Output: {raw_dir}")
+    print(f"Plan: {len(plan)} runs, {len(plan) - todo} already done, {todo} to record.")
 
     failures = 0
     for index, (town, weather) in enumerate(plan):
         if (town, weather) in done:
             continue
-        seed = 1000 + index   # different seed per run: different start point and traffic
+        seed = args.seed_base + index   # different seed per run: different start point and traffic
         print(f"\n=== {town} | {weather} | seed {seed} ===", flush=True)
         start = time.time()
-        before = newest_run()
+        before = newest_run(raw_dir)
 
         record = subprocess.run([sys.executable, str(TOOLS / "record_dataset.py"),
                                  "--town", town, "--weather", weather,
-                                 "--samples", str(SAMPLES_PER_RUN), "--seed", str(seed)])
-        newest = newest_run()
+                                 "--samples", str(args.samples), "--seed", str(seed),
+                                 "--out", args.out])
+        newest = newest_run(raw_dir)
         run_dir = newest if newest is not None and newest != before else None
 
         # meta.json is written only at the very end of a complete recording, so it is the success signal.
@@ -75,7 +96,7 @@ def main():
                  "status": "ok" if ok else "failed",
                  "record_exit_code": record.returncode,
                  "minutes": round((time.time() - start) / 60, 1)}
-        with LOG_FILE.open("a") as log:
+        with log_file.open("a") as log:
             log.write(json.dumps(entry) + "\n")
         print(f"--> {entry['status']} in {entry['minutes']} min", flush=True)
 
@@ -85,7 +106,7 @@ def main():
             print("Restart CARLA and run this script again. Finished runs are skipped.")
             sys.exit(1)
 
-    print("\nBatch finished. Log:", LOG_FILE)
+    print("\nBatch finished. Log:", log_file)
 
 
 if __name__ == "__main__":

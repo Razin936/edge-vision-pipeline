@@ -2,6 +2,7 @@
 
 Example:
     python carla_tools/record_dataset.py --town Town03_Opt --weather rain_night --samples 100
+    python carla_tools/record_dataset.py --town Town02_Opt --out data/raw_tl   (other output folder)
 """
 
 import argparse
@@ -60,6 +61,7 @@ def parse_args():
     parser.add_argument("--walkers", type=int, default=60, help="pedestrians")
     parser.add_argument("--seed", type=int, default=42, help="random seed for spawn points and traffic")
     parser.add_argument("--spawn", type=int, default=None, help="ego spawn point index (default: random from seed)")
+    parser.add_argument("--out", default="data/raw", help="output folder, relative to the repo (default: data/raw)")
     return parser.parse_args()
 
 
@@ -145,7 +147,7 @@ def main():
 
     # Output folder, e.g. data/raw/run_20261128_233500_Town03_Opt_rain_night/
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = REPO_ROOT / "data" / "raw" / f"run_{stamp}_{town}_{args.weather}"
+    run_dir = REPO_ROOT / args.out / f"run_{stamp}_{town}_{args.weather}"
     folders = list(SENSORS) + (["depth_vis", "semantic_vis"] if SAVE_PREVIEWS else [])
     for name in folders:
         (run_dir / name).mkdir(parents=True, exist_ok=True)
