@@ -10,7 +10,9 @@ LOG_FILE = RAW_DIR / "batch_log.jsonl"
 DOCS_FILE = REPO_ROOT / "docs" / "dataset_stats.md"
 
 CLASSES = ["car", "truck", "pedestrian", "cyclist", "traffic_light", "traffic_sign"]
-SPLITS = {"Town01_Opt": "val", "Town02_Opt": "test"}   # every other town is train
+# Must match SPLIT_BY_TOWN in build_dataset.py. Town01 is in train so that both
+# traffic-light designs (old-style Town01/02, modern Town03/04/05/10HD) are learned.
+SPLITS = {"Town05_Opt": "val", "Town02_Opt": "test"}
 IMAGE_H = 600
 
 
@@ -40,6 +42,11 @@ def percentile(values, p):
     return values[min(len(values) - 1, int(p / 100 * len(values)))] if values else 0
 
 
+def towns_in(split):
+    """Town names of one split, for the report text (generated from SPLITS, so it never gets out of date)."""
+    return ", ".join(town.replace("_Opt", "") for town, s in SPLITS.items() if s == split)
+
+
 def main():
     by_split, by_town, by_weather = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
     images, empty = Counter(), Counter()
@@ -66,7 +73,8 @@ def main():
         "# Dataset statistics",
         "",
         f"{len(runs)} runs, {sum(images.values())} images (raw recordings, before removing extra "
-        "background images). Split by town: val = Town01, test = Town02, train = all other towns.",
+        f"background images). Split by town: val = {towns_in('val')}, test = {towns_in('test')}, "
+        "train = all other towns.",
         "",
         "| split | images | images without boxes |",
         "|---|---|---|",

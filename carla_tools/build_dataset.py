@@ -13,7 +13,7 @@ OUT_DIR = REPO_ROOT / "data" / "yolo"
 LOG_FILE = RAW_DIR / "batch_log.jsonl"
 
 CLASSES = ["car", "truck", "pedestrian", "cyclist", "traffic_light", "traffic_sign"]
-SPLIT_BY_TOWN = {"Town01_Opt": "val", "Town02_Opt": "test"}   # every other town is train
+SPLIT_BY_TOWN = {"Town05_Opt": "val", "Town02_Opt": "test"}   # Town01 in train: covers old-style traffic lights
 MAX_BACKGROUND_SHARE = 0.10   # train only: at most 10% of images without any box
 SEED = 0
 

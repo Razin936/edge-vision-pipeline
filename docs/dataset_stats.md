@@ -1,17 +1,17 @@
 # Dataset statistics
 
-30 runs, 2400 images (raw recordings, before removing extra background images). Split by town: val = Town01, test = Town02, train = all other towns.
+30 runs, 2400 images (raw recordings, before removing extra background images). Split by town: val = Town05, test = Town02, train = all other towns.
 
 | split | images | images without boxes |
 |---|---|---|
-| train | 1600 | 340 |
-| val | 400 | 59 |
+| train | 1600 | 261 |
+| val | 400 | 138 |
 | test | 400 | 21 |
 
 | split | car | truck | pedestrian | cyclist | traffic_light | traffic_sign | total |
 |---|---|---|---|---|---|---|---|
-| train | 1991 | 731 | 729 | 299 | 3373 | 538 | 7661 |
-| val | 259 | 88 | 253 | 59 | 331 | 52 | 1042 |
+| train | 2029 | 701 | 899 | 338 | 2367 | 562 | 6896 |
+| val | 221 | 118 | 83 | 20 | 1337 | 28 | 1807 |
 | test | 558 | 285 | 483 | 68 | 357 | 157 | 1908 |
 
 | town | car | truck | pedestrian | cyclist | traffic_light | traffic_sign | total |

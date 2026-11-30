@@ -5,8 +5,8 @@ stages:
     deps:
     - path: carla_tools/build_dataset.py
       hash: md5
-      md5: 0c40e0a11d5ab562905c6c6a2b331a14
-      size: 4112
+      md5: 8474844d7315f68edf621366fadf37e5
+      size: 4135
     - path: data/raw
       hash: md5
       md5: 18a51c211d6573f37cd2e9d296ab0331.dir
@@ -15,16 +15,16 @@ stages:
     outs:
     - path: data/yolo
       hash: md5
-      md5: 64d0e03954ecc5f4326e1ce705879bc7.dir
-      size: 1590501261
-      nfiles: 4402
+      md5: 5646ed16e3c77299000ff7e71292fff2.dir
+      size: 1645625988
+      nfiles: 4576
   stats:
     cmd: python carla_tools/dataset_stats.py
     deps:
     - path: carla_tools/dataset_stats.py
       hash: md5
-      md5: cc83f01c2027ac41ebd9f708589724bb
-      size: 3466
+      md5: 4391d7bf718c7e903c0c64dfd84e8d70
+      size: 3868
     - path: data/raw
       hash: md5
       md5: 18a51c211d6573f37cd2e9d296ab0331.dir
@@ -33,5 +33,5 @@ stages:
     outs:
     - path: docs/dataset_stats.md
       hash: md5
-      md5: c6776bbde24a79b9e30dfcc114171e78
-      size: 1584
+      md5: 58c754c0198bc881649ff9e91c691f21
+      size: 1586
