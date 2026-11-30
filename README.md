@@ -160,4 +160,39 @@ Build:
     cmake --build classical\build --config Release
 
 
+## Object detection (YOLO26n)
+
+YOLO26n (Ultralytics, COCO-pretrained, 2.4 M parameters) fine-tuned on the auto-labelled CARLA data at 800 px on a free Colab T4 GPU (`ml/train_yolo.ipynb`). Split by town: train Town01, 03, 04, 10HD; validation Town05; test Town02 (never used for training or model selection).
+
+**Error analysis that changed the dataset.** The first model (trained without Town01) reached 0.79 mAP50 for traffic lights on the training towns but only 0.08 on an old-style town. Box sizes were comparable (`ml/label_sizes.py`), so the cause was not scale: the old-style towns use a different traffic-light design that never appeared in training. Moving Town01 into training fixed most of it on the unseen test town:
+
+| Test town (Town02), mAP50 | All | Car | Truck | Pedestrian | Cyclist | Traffic light | Traffic sign |
+|---|---|---|---|---|---|---|---|
+| v1: trained without Town01 | 0.46 | 0.68 | 0.36 | 0.58 | 0.60 | 0.05 | 0.49 |
+| v2: trained with Town01 | 0.56 | 0.70 | 0.35 | 0.63 | 0.66 | 0.35 | 0.65 |
+
+v2 per weather on the test town (80 images each, so per-class values are noisy):
+
+| Weather | mAP50 | Traffic light |
+|---|---|---|
+| Fog | 0.62 | 0.60 |
+| Clear noon | 0.61 | 0.49 |
+| Clear sunset | 0.53 | 0.15 |
+| Rain noon | 0.48 | 0.38 |
+| Rain night | 0.35 | 0.15 |
+
+All values: `docs/yolo_test_town02.csv`. Inference: 4.7 ms per image on a T4 (batch 16, 800 px).
+
+![YOLO, test town, clear noon](docs/images/yolo_test_clear_noon.jpg)
+
+![YOLO, test town, rain at night](docs/images/yolo_test_rain_night.jpg)
+
+Findings:
+
+- One old-style town in training raised traffic-light mAP50 on the unseen old-style test town from 0.05 to 0.35, still well below modern traffic lights (0.61 on Town05): the training data needs to cover every object design that appears in deployment.
+- Trucks are often predicted as cars (26 % on the validation town), which keeps truck mAP50 at about 0.35.
+- Rain at night is the hardest condition (mAP50 0.35); trucks are almost never found there.
+- Training curves and validation confusion matrix: `docs/images/yolo_v2_training_curves.png`, `docs/images/yolo_v2_confusion_val.png`. More test images: `docs/images/yolo_test_*.jpg`.
+
+
 Status: project setup in progress
