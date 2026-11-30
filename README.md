@@ -195,4 +195,31 @@ Findings:
 - Training curves and validation confusion matrix: `docs/images/yolo_v2_training_curves.png`, `docs/images/yolo_v2_confusion_val.png`. More test images: `docs/images/yolo_test_*.jpg`.
 
 
+## Sim-to-real: CARLA model on real photos (KITTI)
+
+How well does a model trained only in simulation work on real images, and does the synthetic data still help when some real images are available? Test set: 1,496 real KITTI images (Ultralytics KITTI validation split), classes mapped to this project (van to car, person_sitting to pedestrian, tram and misc dropped; KITTI has no traffic lights or signs). Few-shot runs used 100 or 500 KITTI training images; a separate 200-image dev set chose the epoch, and the test set was only used for the final numbers. Same settings for all runs (YOLO26n, 800 px, single seed).
+
+| Model | Real training images | mAP50 | Car | Truck | Pedestrian | Cyclist |
+|---|---|---|---|---|---|---|
+| CARLA only (zero-shot) | 0 | 0.26 | 0.61 | 0.09 | 0.25 | 0.09 |
+| CARLA + KITTI | 100 | 0.51 | 0.85 | 0.57 | 0.44 | 0.18 |
+| COCO + KITTI (no CARLA) | 100 | 0.52 | 0.86 | 0.57 | 0.50 | 0.14 |
+| CARLA + KITTI | 500 | 0.69 | 0.91 | 0.80 | 0.55 | 0.48 |
+| COCO + KITTI (no CARLA) | 500 | 0.71 | 0.91 | 0.80 | 0.58 | 0.53 |
+
+| CARLA only (zero-shot) | CARLA + 500 real images |
+|---|---|
+| ![zero-shot](docs/images/kitti_zeroshot_crowd.jpg) | ![after 500 real images](docs/images/kitti_carla500_crowd.jpg) |
+
+Findings:
+
+- Sim-to-real gap: 0.56 mAP50 on an unseen CARLA town, 0.26 on real images. Cars transfer well (0.61); trucks, pedestrians and cyclists do not, because CARLA has only a few dozen 3D models of each while the real world has far more variety.
+- Real data matters most: 100 real images double the zero-shot score, 500 reach about 0.7.
+- CARLA pre-training speeds up adaptation (with 100 real images about +0.10 mAP50 on the dev set in the first epochs) but ends equal to a COCO start within noise. For common classes, the main value of simulation in this project is exact ground truth (depth, lane paint) and closed-loop testing, not pre-training.
+- 800 px and 1280 px gave the same zero-shot result (0.258 vs 0.256), so 800 px is used (2.1 ms vs 5.0 ms inference per image on a T4).
+- Next experiments: mixed sim and real training, domain randomization, several seeds.
+
+All values: `docs/kitti_sim2real_results.csv`. More examples: `docs/images/kitti_*.jpg`. KITTI images: KITTI Vision Benchmark Suite (Geiger et al.), CC BY-NC-SA 3.0.
+
+
 Status: project setup in progress
