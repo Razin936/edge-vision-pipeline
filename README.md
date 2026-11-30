@@ -222,4 +222,4 @@ Findings:
 All values: `docs/kitti_sim2real_results.csv`. More examples: `docs/images/kitti_*.jpg`. KITTI images: KITTI Vision Benchmark Suite (Geiger et al.), CC BY-NC-SA 3.0.
 
 
-Status: project setup in progress
+Status: MVP complete (data pipeline, C++ lane detection, YOLO detection, sim-to-real on KITTI). Next: tracking and distance, OpenVINO edge deployment, closed-loop AEB over CAN.
