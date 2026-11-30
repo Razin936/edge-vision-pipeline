@@ -83,14 +83,34 @@ def get_frame(sensor_queue, frame, timeout=10.0):
             return data
 
 
-def traffic_light_heads(world):
+def traffic_light_heads(lights):
     """8 world-space corners (metres) of every lamp head of every traffic light in the map."""
     heads = []
-    for light in world.get_actors().filter("traffic.traffic_light"):
+    for light in lights:
         for index, box in enumerate(light.get_light_boxes()):
             corners = [[v.x, v.y, v.z] for v in box.get_world_vertices(carla.Transform())]
             heads.append({"actor_id": light.id, "head": index, "corners": corners})
     return heads
+
+
+def traffic_light_actors(lights):
+    """Static facts per traffic light, used later to tell front-facing from back/side.
+
+    stop_waypoints: where cars wait for this light, as [x, y, yaw]. The yaw is the
+    driving direction there; the lamps face the opposite way, towards those cars.
+    """
+    info = {}
+    for light in lights:
+        t = light.get_transform()
+        stops = [[round(w.transform.location.x, 2), round(w.transform.location.y, 2),
+                  round(w.transform.rotation.yaw, 1)] for w in light.get_stop_waypoints()]
+        info[str(light.id)] = {
+            "location": [round(t.location.x, 2), round(t.location.y, 2), round(t.location.z, 2)],
+            "yaw": round(t.rotation.yaw, 1),
+            "head_yaws": [round(b.rotation.yaw, 1) for b in light.get_light_boxes()],
+            "stop_waypoints": stops,
+        }
+    return info
 
 
 def spawn_ego(world, blueprints, rng, spawn_index):
@@ -160,10 +180,12 @@ def main():
         print(f"{town} | {args.weather} | spawn {spawn_index} | "
               f"{len(vehicle_ids)} vehicles, {len(walker_ids)} pedestrians")
 
-        # Traffic light lamp heads do not move: save their 3D boxes once per run
-        heads = traffic_light_heads(world)
+        # Traffic lights do not move: save their lamp head boxes and facing facts once per run
+        lights = list(world.get_actors().filter("traffic.traffic_light"))
+        heads = traffic_light_heads(lights)
         (run_dir / "traffic_lights.json").write_text(json.dumps(heads))
-        print(f"Traffic light heads in map: {len(heads)}")
+        (run_dir / "traffic_light_actors.json").write_text(json.dumps(traffic_light_actors(lights)))
+        print(f"Traffic lights in map: {len(lights)} ({len(heads)} lamp heads)")
 
         # Four cameras with identical size, FOV and position, so their pixels line up
         queues = {}
@@ -180,6 +202,7 @@ def main():
 
         print(f"Recording {args.samples} samples to {run_dir}")
         poses = []           # camera pose of every saved frame
+        tl_states = []       # state of every traffic light in every saved frame
         last_location = None # where the car was at the last saved frame
         distance_total = 0.0 # metres driven between saved frames
         saved = 0
@@ -216,6 +239,10 @@ def main():
             world_to_camera = [list(row) for row in data["rgb"].transform.get_inverse_matrix()]
             poses.append({"stem": stem, "frame": frame, "world_to_camera": world_to_camera})
 
+            # Ground-truth light states of this same simulation frame (Red, Yellow, Green, Off, Unknown)
+            states = {str(light.id): str(light.get_state()) for light in lights}
+            tl_states.append({"stem": stem, "frame": frame, "states": states})
+
             saved += 1
             if saved % 10 == 0:
                 print(f"Saved {saved}/{args.samples} (step {step}, {distance_total:.0f} m driven)")
@@ -224,6 +251,7 @@ def main():
             print(f"Stopped at {max_steps} steps: only {saved} samples saved.")
 
         (run_dir / "poses.jsonl").write_text("\n".join(json.dumps(p) for p in poses) + "\n")
+        (run_dir / "tl_states.jsonl").write_text("\n".join(json.dumps(s) for s in tl_states) + "\n")
 
         # Metadata: everything needed to understand and reproduce this run
         meta = {
@@ -258,6 +286,10 @@ def main():
                 "poses.jsonl": "one line per frame: 4x4 world_to_camera matrix, CARLA axes "
                                "(x forward, y right, z up), metres",
                 "traffic_lights.json": "8 world corners (metres) per traffic light lamp head",
+                "traffic_light_actors.json": "per light actor id: location, yaw, head box yaws, "
+                                             "stop waypoints [x, y, driving yaw]",
+                "tl_states.jsonl": "one line per frame: state of every light actor id "
+                                   "(Red, Yellow, Green, Off, Unknown)",
             },
         }
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
