@@ -18,4 +18,5 @@ build/
 # Editor / OS
 .vscode/
 Thumbs.db
-data/raw_tl/
+data/raw_tl*/
+data/tl_crops/
