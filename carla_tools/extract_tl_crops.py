@@ -6,6 +6,9 @@ Label per crop (from the simulator, not from colours in the image):
 Facing: lamp direction = head box yaw + 90 degrees (checked against the stop lines,
 see the agreement printout). Splits by town, same as build_dataset.py.
 
+Sources: data/raw_tl (natural light cycle) and data/raw_tl_yellow (all lights frozen yellow,
+extra data for the rare class). Each crop records its source in index.csv.
+
 Output: data/tl_crops/<split>/<label>/*.png, data/tl_crops/index.csv, data/tl_crops/contact_sheet.png
 """
 
@@ -23,7 +26,7 @@ import numpy as np
 from make_labels import TRAFFIC_LIGHT_TAG, project_points
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = REPO_ROOT / "data" / "raw_tl"
+RAW_DIRS = [REPO_ROOT / "data" / "raw_tl", REPO_ROOT / "data" / "raw_tl_yellow"]
 OUT_DIR = REPO_ROOT / "data" / "tl_crops"
 
 SPLIT_BY_TOWN = {"Town05_Opt": "val", "Town02_Opt": "test"}   # same as build_dataset.py, all others: train
@@ -99,10 +102,20 @@ def contact_sheet(rows, path, per_label=16, cell_w=40, cell_h=80):
     cv2.imwrite(str(path), sheet)
 
 
+def print_table(rows, title):
+    """Crops per split and label."""
+    counts = Counter((r["split"], r["label"]) for r in rows)
+    print(f"\n{title}")
+    print(f"{'split':<7}" + "".join(f"{label:>11}" for label in LABELS) + f"{'total':>8}")
+    for split in SPLITS:
+        n = [counts[(split, label)] for label in LABELS]
+        print(f"{split:<7}" + "".join(f"{x:>11}" for x in n) + f"{sum(n):>8}")
+
+
 def main():
-    runs = sorted(p for p in RAW_DIR.glob("run_*") if (p / "tl_states.jsonl").exists())
+    runs = sorted(p for raw_dir in RAW_DIRS for p in raw_dir.glob("run_*") if (p / "tl_states.jsonl").exists())
     if not runs:
-        raise SystemExit(f"No traffic-light runs in {RAW_DIR}")
+        raise SystemExit(f"No traffic-light runs in {[str(d) for d in RAW_DIRS]}")
     if OUT_DIR.exists():
         shutil.rmtree(OUT_DIR)   # rebuild from scratch, so no old crops are left over
     for split in SPLITS:
@@ -113,6 +126,7 @@ def main():
     for run_dir in runs:
         meta, heads, actors, poses, states = load_run(run_dir)
         town, weather = meta["town"], meta["weather_preset"]
+        source = "forced_yellow" if meta.get("forced_tl_state") == "Yellow" else "natural"
         split = SPLIT_BY_TOWN.get(town, "train")
         K = meta["camera"]["intrinsics"]
         width, height = meta["camera"]["width"], meta["camera"]["height"]
@@ -168,8 +182,9 @@ def main():
                 cx2, cy2 = min(x2 + pad, width - 1), min(y2 + pad, height - 1)
                 name = f"{split}/{label}/{run_dir.name}_{stem}_{h['actor_id']}_{h['head']}.png"
                 cv2.imwrite(str(OUT_DIR / name), rgb[cy1:cy2 + 1, cx1:cx2 + 1])
-                rows.append({"file": name, "split": split, "label": label, "town": town, "weather": weather,
-                             "state": state, "facing_deg": round(facing, 1),
+                rows.append({"file": name, "split": split, "label": label, "source": source,
+                             "town": town, "weather": weather, "state": state,
+                             "facing_deg": round(facing, 1),
                              "distance_m": round(float(np.linalg.norm(cam_pos - h["center"])), 1),
                              "box_w": bw, "box_h": bh, "visible": round(visible, 2)})
 
@@ -178,14 +193,12 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
 
-    counts = Counter((r["split"], r["label"]) for r in rows)
-    print(f"\n{'split':<7}" + "".join(f"{label:>11}" for label in LABELS) + f"{'total':>8}")
-    for split in SPLITS:
-        n = [counts[(split, label)] for label in LABELS]
-        print(f"{split:<7}" + "".join(f"{x:>11}" for x in n) + f"{sum(n):>8}")
+    print_table([r for r in rows if r["source"] == "natural"], "Natural light cycle (data/raw_tl):")
+    print_table([r for r in rows if r["source"] == "forced_yellow"], "Forced yellow (data/raw_tl_yellow):")
+    print_table(rows, "All crops:")
 
     test = Counter((r["weather"], r["label"]) for r in rows if r["split"] == "test")
-    print(f"\nTest (Town02) per weather:")
+    print(f"\nTest (Town02) per weather, all sources:")
     for weather in sorted({r["weather"] for r in rows}):
         print(f"  {weather:<13}" + "".join(f"{test[(weather, label)]:>11}" for label in LABELS))
     print("\nSkipped:", dict(skipped))
