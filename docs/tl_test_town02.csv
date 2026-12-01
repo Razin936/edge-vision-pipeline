@@ -1,0 +1,25 @@
+method,subset,crops,macro_f1,error_pct,recall_red,recall_yellow,recall_green,recall_back,precision_red,precision_yellow,precision_green,precision_back,red read as green,red/yellow missed (read as back),back read as green (other road's light),phantom red/yellow (from back or green)
+TLNet,all,760,0.9802,1.97,1.0,1.0,1.0,0.9638,0.9259,0.9778,0.978,1.0,0,0,2,13
+TLNet,natural only,488,0.9889,1.43,1.0,1.0,1.0,0.9731,0.9615,1.0,0.978,1.0,0,0,2,5
+colour rule,all,760,0.9088,8.03,0.904,0.947,0.8876,0.9227,0.8626,0.8333,0.9634,0.9622,0,9,3,33
+colour rule,natural only,488,0.8388,8.61,0.904,1.0,0.8876,0.9231,0.9339,0.4,0.9634,0.96,0,4,3,21
+TLNet,weather clear_noon,168,,3.57,,,,,,,,,,,,
+colour rule,weather clear_noon,168,,11.9,,,,,,,,,,,,
+TLNet,weather clear_sunset,123,,0.0,,,,,,,,,,,,
+colour rule,weather clear_sunset,123,,19.51,,,,,,,,,,,,
+TLNet,weather fog,175,,1.71,,,,,,,,,,,,
+colour rule,weather fog,175,,6.29,,,,,,,,,,,,
+TLNet,weather rain_night,141,,2.13,,,,,,,,,,,,
+colour rule,weather rain_night,141,,2.84,,,,,,,,,,,,
+TLNet,weather rain_noon,153,,1.96,,,,,,,,,,,,
+colour rule,weather rain_noon,153,,1.31,,,,,,,,,,,,
+TLNet,box_h 10-15,210,,4.76,,,,,,,,,,,,
+colour rule,box_h 10-15,210,,9.52,,,,,,,,,,,,
+TLNet,box_h 15-20,154,,1.95,,,,,,,,,,,,
+colour rule,box_h 15-20,154,,7.79,,,,,,,,,,,,
+TLNet,box_h 20-30,185,,1.08,,,,,,,,,,,,
+colour rule,box_h 20-30,185,,7.03,,,,,,,,,,,,
+TLNet,box_h 30-1000,211,,0.0,,,,,,,,,,,,
+colour rule,box_h 30-1000,211,,7.58,,,,,,,,,,,,
+TLNet,cpu_ms_per_crop,200,0.833,,,,,,,,,,,,,
+colour rule,cpu_ms_per_crop,200,0.056,,,,,,,,,,,,,

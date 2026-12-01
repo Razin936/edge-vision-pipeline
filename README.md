@@ -222,4 +222,58 @@ Findings:
 All values: `docs/kitti_sim2real_results.csv`. More examples: `docs/images/kitti_*.jpg`. KITTI images: KITTI Vision Benchmark Suite (Geiger et al.), CC BY-NC-SA 3.0.
 
 
+
+## Traffic-light state classifier (own PyTorch CNN)
+
+YOLO finds *where* a traffic light is. A small second network reads *what it shows* from the crop:
+**red, yellow, green**, or **back** (camera behind the lamp face, lamps not visible).
+
+**Labels from the simulator, not from colours.** The recorder saves the state of every light in every
+frame (`tl_states.jsonl`) and the direction each lamp head faces. Lamp direction = head box yaw + 90°,
+verified against the road map (stop lines) for **420 of 420** car heads in 5 towns. Labels made from
+colour rules would make the evaluation circular.
+
+**Rare class collected on purpose.** In the normal light cycle, yellow gave only 24 training crops.
+A second batch with all lights frozen at yellow (cars ignore lights) raised this to 364. The class mix
+is therefore not natural, so results are reported per class and on natural crops only.
+
+**Label definition fixed by error analysis.** The first version labelled 75° or more as back/side:
+73 % of the validation errors were at 75 to 90°, and the crops showed lit lamps visible from the side.
+Labels now follow visibility: state within 45°, back at 90° or more, grazing views (45 to 90°) skipped.
+Validation errors fell from 88 to 16. Whether a light belongs to the ego lane is a separate geometric
+step (light-to-lane association), not the classifier's job.
+
+| | |
+|---|---|
+| Data | 3,784 crops: train 2,148 (Town01/03/10HD), val 876 (Town05), test 760 (Town02, old-style lights) |
+| Model | TLNet: 4 conv blocks, 98k parameters, input 32 x 64 |
+| Training | laptop CPU, 30 s; class weights; brightness, contrast, shift, mirror (no vertical flip, no colour change: lamp order and colour are the information) |
+
+**Test town Town02, run once:**
+
+| Method | Macro F1 (all / natural) | Red or yellow missed | Red read as green | Back read as green | Phantom red/yellow | CPU per crop |
+|---|---|---|---|---|---|---|
+| **TLNet** | **0.980 / 0.989** | **0** | **0** | 2 | 13 | 0.83 ms |
+| Colour rule (HSV, tuned on train) | 0.909 / 0.839 | 9 | 0 | 3 | 33 | 0.06 ms |
+
+| Error rate per weather | Clear noon | Sunset | Fog | Rain night | Rain noon |
+|---|---|---|---|---|---|
+| TLNet | 3.6 % | 0.0 % | 1.7 % | 2.1 % | 2.0 % |
+| Colour rule | 11.9 % | 19.5 % | 6.3 % | 2.8 % | 1.3 % |
+
+![TLNet on test crops](docs/images/tl_test_samples.png)
+*Test crops with the TLNet prediction (R, Y, G, B = back). Red text = wrong, true label after "!".*
+
+**Findings**
+- 100 % recall for red, yellow and green on the unseen test town; no red read as green.
+- All 15 errors are back views read as a lamp, mostly red; many show reddish brick walls behind the housing.
+- Validation 0.986 vs test 0.980: the design decisions made on validation generalise.
+- The colour rule is 14x faster but misses 9 red/yellow lights and has 2.5x more phantom lamps.
+- Error rate falls with size: 4.8 % at 10 to 15 px, 0 % at 30 px and more.
+
+**Known limitations:** heads smaller than 10 px are not classified; grazing views are excluded;
+on validation, small yellow lamps in heavy rain were missed (16 of 245).
+
+Label check: ![Crops per label](docs/images/tl_contact_sheet.png)
+
 Status: MVP complete (data pipeline, C++ lane detection, YOLO detection, sim-to-real on KITTI). Next: tracking and distance, OpenVINO edge deployment, closed-loop AEB over CAN.
