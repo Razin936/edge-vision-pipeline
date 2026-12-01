@@ -4,6 +4,9 @@ Default (no options): the YOLO dataset in data/raw, 6 towns x 5 weathers x 80 sa
 Traffic-light batch (own folder, so data/raw stays untouched):
     python carla_tools/batch_record.py --out data/raw_tl --seed-base 2000
         --towns Town01_Opt Town02_Opt Town03_Opt Town05_Opt Town10HD_Opt
+Rare-class batch (all lights frozen yellow):
+    python carla_tools/batch_record.py --out data/raw_tl_yellow --seed-base 3000 --samples 40
+        --force-tl-state Yellow --towns Town01_Opt Town02_Opt Town03_Opt Town05_Opt Town10HD_Opt
 
 Resumable: finished runs are written to <out>/batch_log.jsonl and skipped on restart.
 """
@@ -30,6 +33,8 @@ def parse_args():
     parser.add_argument("--weathers", nargs="+", default=WEATHERS, help="weather presets (default: all five)")
     parser.add_argument("--samples", type=int, default=80, help="frames per run (default: 80)")
     parser.add_argument("--seed-base", type=int, default=1000, help="run number i gets seed seed_base + i")
+    parser.add_argument("--force-tl-state", default=None, choices=["Red", "Yellow", "Green"],
+                        help="passed to the recorder: freeze all traffic lights in this state")
     return parser.parse_args()
 
 
@@ -71,10 +76,12 @@ def main():
         start = time.time()
         before = newest_run(raw_dir)
 
-        record = subprocess.run([sys.executable, str(TOOLS / "record_dataset.py"),
-                                 "--town", town, "--weather", weather,
-                                 "--samples", str(args.samples), "--seed", str(seed),
-                                 "--out", args.out])
+        command = [sys.executable, str(TOOLS / "record_dataset.py"),
+                   "--town", town, "--weather", weather,
+                   "--samples", str(args.samples), "--seed", str(seed), "--out", args.out]
+        if args.force_tl_state:
+            command += ["--force-tl-state", args.force_tl_state]
+        record = subprocess.run(command)
         newest = newest_run(raw_dir)
         run_dir = newest if newest is not None and newest != before else None
 

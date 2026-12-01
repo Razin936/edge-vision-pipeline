@@ -3,6 +3,7 @@
 Example:
     python carla_tools/record_dataset.py --town Town03_Opt --weather rain_night --samples 100
     python carla_tools/record_dataset.py --town Town02_Opt --out data/raw_tl   (other output folder)
+    python carla_tools/record_dataset.py --force-tl-state Yellow                (all lights frozen yellow)
 """
 
 import argparse
@@ -62,6 +63,8 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=42, help="random seed for spawn points and traffic")
     parser.add_argument("--spawn", type=int, default=None, help="ego spawn point index (default: random from seed)")
     parser.add_argument("--out", default="data/raw", help="output folder, relative to the repo (default: data/raw)")
+    parser.add_argument("--force-tl-state", default=None, choices=["Red", "Yellow", "Green"],
+                        help="freeze all traffic lights in this state (rare-class collection); cars then ignore lights")
     return parser.parse_args()
 
 
@@ -155,6 +158,7 @@ def main():
     actors = []   # everything we spawn, destroyed at the end
     cameras = []
     vehicle_ids, walker_ids, controller_ids = [], [], []
+    lights_frozen = False   # set when --force-tl-state froze the lights; undone at the end
 
     try:
         # Synchronous mode for simulator and Traffic Manager
@@ -188,6 +192,19 @@ def main():
         (run_dir / "traffic_lights.json").write_text(json.dumps(heads))
         (run_dir / "traffic_light_actors.json").write_text(json.dumps(traffic_light_actors(lights)))
         print(f"Traffic lights in map: {len(lights)} ({len(heads)} lamp heads)")
+
+        if args.force_tl_state:
+            # Rare-class collection: every light shows the same state for the whole run.
+            # Cars must ignore lights, otherwise traffic would wait for ever at red or yellow.
+            # The real states are still recorded in tl_states.jsonl, so labels stay ground truth.
+            forced_state = getattr(carla.TrafficLightState, args.force_tl_state)
+            for light in lights:
+                light.set_state(forced_state)
+            world.freeze_all_traffic_lights(True)
+            lights_frozen = True
+            for car in [vehicle] + list(world.get_actors(vehicle_ids)):
+                traffic_manager.ignore_lights_percentage(car, 100.0)
+            print(f"All traffic lights frozen at {args.force_tl_state}; cars ignore lights")
 
         # Four cameras with identical size, FOV and position, so their pixels line up
         queues = {}
@@ -275,6 +292,7 @@ def main():
             "num_vehicles": len(vehicle_ids),
             "num_walkers": len(walker_ids),
             "pedestrian_cross_factor": PEDESTRIAN_CROSS,
+            "forced_tl_state": args.force_tl_state,
             "camera": {
                 "width": IMAGE_W, "height": IMAGE_H, "fov_deg": FOV,
                 "mount_m": {"x": 1.5, "y": 0.0, "z": 1.4},
@@ -303,6 +321,9 @@ def main():
             camera.stop()
         for actor in reversed(actors):
             actor.destroy()
+        if lights_frozen:
+            world.freeze_all_traffic_lights(False)
+            world.reset_all_traffic_lights()   # back to the normal light cycle
         traffic_manager.set_synchronous_mode(False)
         world.apply_settings(original_settings)
         print("Cleaned up, simulator back to normal mode.")
