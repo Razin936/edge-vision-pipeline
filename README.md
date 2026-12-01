@@ -276,4 +276,79 @@ on validation, small yellow lamps in heavy rain were missed (16 of 245).
 
 Label check: ![Crops per label](docs/images/tl_contact_sheet.png)
 
+
+## Distance, tracking and time-to-collision
+
+Chain per frame: YOLO box → distance from the box bottom → own tracker → closing speed → time-to-collision (TTC)
+→ warning. Every stage is checked against CARLA ground truth: depth camera, true object ids and true velocities.
+
+### Distance from the bottom of the box
+The camera is 1.4 m above a flat road, so a point Z metres ahead appears fy·H/Z pixels below the horizon:
+**Z = fy · H / (v_bottom − c_y)**. The error grows with Z²: one pixel is 0.2 m at 10 m but 2.9 m at 40 m.
+
+The raw formula is **always too far** (typically +10 %), which is the dangerous direction for braking.
+Using depth ground truth, the error splits into measured physical causes:
+
+| Cause | Measured | Effect |
+|---|---|---|
+| Pedestrians stand on the sidewalk, not on the road | lowest point 0.156 m above the road | +13 % |
+| Bumper sticks out in front of the tyre contact | car 0.68 m, truck 0.94 m | about +0.7 to 0.9 m |
+| Formula used the pixel centre; objects touch the ground at its lower edge | | grows with distance |
+| Bottom hidden by an object in front | box ends on the car body | +24 m (not corrected) |
+
+Per-class corrections fitted on the training towns, **test town Town02** (perfect boxes):
+
+| Step | Median error | Estimates > 10 % too far |
+|---|---|---|
+| Raw formula | 10.0 % | 49.7 % |
+| + lower pixel edge | 7.4 % | 30.4 % |
+| + contact height per class | 3.2 % | 17.7 % |
+| + overhang per class | **2.7 %** | **9.9 %** |
+
+**With YOLO boxes** (CPU, 47 ms per 800 px frame): the box bottom is within 2.5 px (p90).
+
+| True distance | 0-10 m | 10-20 m | 20-30 m | 30-40 m | 40-60 m |
+|---|---|---|---|---|---|
+| Median distance error | 0.18 m | 0.34 m | 0.83 m | 1.71 m | 2.37 m |
+| Detection recall | 96.5 % | 83.4 % | 60.4 % | 41.4 % | 41.1 % |
+
+Close range is accurate; beyond 30 m the limit is the detector missing objects, not the geometry.
+
+![YOLO distance](docs/images/distance_yolo_sample.jpg)
+*Test town: estimated / true distance per detected object.*
+
+### Tracking (own implementation)
+Kalman filter per box (constant velocity, noise scaled with box size), Hungarian matching on box overlap, and a
+second round in which unmatched tracks may take low-confidence boxes (ByteTrack idea). Data: 8 clips of 30 s at
+10 Hz with true object ids from the instance images; settings tuned on the training clips only.
+
+| Test town Town02 | Missed | False | ID switches | MOTA | IDF1 |
+|---|---|---|---|---|---|
+| Detector only (new id every frame) | 742 | 59 | 881 | -0.02 | 0.02 |
+| IoU tracker (no motion model) | 842 | 20 | 38 | 0.454 | 0.552 |
+| + Kalman filter | 839 | 17 | 29 | 0.463 | 0.569 |
+| + low-confidence round | **756** | 105 | **28** | 0.461 | **0.591** |
+
+The tracker takes 0.11 ms per frame. The remaining limit is detector recall in rain at night
+(51 % missed vs 35 % at clear noon): a tracker bridges gaps but cannot create objects the detector never sees.
+
+![Tracking](docs/images/tracking_sample.jpg)
+*Test town, rain at night: same colour and number = same track; our car stops behind track #43 (12.8 m → 1.9 m, true 2.0 m).*
+
+### Closing speed and time-to-collision
+Closing speed = slope of a straight line through the track's last distances; TTC = distance / closing speed;
+warning at TTC < 2.5 s. The window length is a real trade-off: 0.2 s is noisy (p90 speed error 5.7 m/s),
+1.0 s is calm (2.2 m/s) but about 0.5 s late. 1.0 s was chosen on the training clips.
+
+![TTC example](docs/images/ttc_example.png)
+*Test town: our car approaches a car stopping at a red light. The warning comes at the same time as with the
+true TTC; the 0.5 s lag of the speed estimate is visible when the car drives off.*
+
+**Honest limit:** normal traffic produced only 11 approaching objects in our lane in 8 clips (1 in the test town),
+because the autopilot keeps safe gaps. The chain works, but validating an AEB needs targeted scenarios
+(braking lead car, stopped car, cut-in): that is step 8.
+
+**Known limitations:** flat-road assumption fails on hills and non-road surfaces; hidden bottoms are not handled;
+one overhang per class ignores the viewing direction; recall drops beyond 30 m and at night in rain.
+
 Status: MVP complete (data pipeline, C++ lane detection, YOLO detection, sim-to-real on KITTI). Next: tracking and distance, OpenVINO edge deployment, closed-loop AEB over CAN.
