@@ -1,0 +1,20 @@
+table,split,group,objects,bias_m,median_abs_m,p90_abs_m,median_rel_pct,too_far_10pct,too_near_10pct
+ablation,val,"0 raw (pixel centre, road plane)",408,2.35,2.35,8.59,9.0,46.1,0.0
+ablation,val,1 lower pixel edge,408,1.22,1.37,6.01,5.8,37.5,0.0
+ablation,val,2 + contact height per class,408,0.65,0.98,5.3,4.3,23.8,2.9
+ablation,val,3 + overhang per class,408,0.09,0.8,4.84,4.0,14.7,11.0
+ablation,test,"0 raw (pixel centre, road plane)",1276,1.89,1.9,8.77,10.0,49.7,0.1
+ablation,test,1 lower pixel edge,1276,1.25,1.33,5.67,7.4,30.4,0.2
+ablation,test,2 + contact height per class,1276,0.29,0.71,4.9,3.2,17.7,0.8
+ablation,test,3 + overhang per class,1276,-0.13,0.56,4.53,2.7,9.9,1.6
+test_class,test,car,537,0.04,0.67,5.66,2.7,11.9,2.4
+test_class,test,truck,186,0.46,0.93,42.42,3.9,25.8,1.1
+test_class,test,pedestrian,485,-0.35,0.46,1.9,2.7,2.9,1.2
+test_class,test,cyclist,68,0.02,0.15,1.08,1.1,0.0,0.0
+test_distance,test,0-10 m,202,-0.03,0.18,0.48,3.0,3.5,3.5
+test_distance,test,10-20 m,271,-0.25,0.32,0.76,2.2,2.2,0.4
+test_distance,test,20-30 m,287,-0.26,0.55,2.46,2.2,8.7,1.0
+test_distance,test,30-40 m,203,-0.28,1.19,5.6,3.5,12.8,1.5
+test_distance,test,40-60 m,197,0.56,1.77,35.52,3.7,16.2,2.5
+test_distance,test,60-80 m,116,1.89,2.98,45.58,4.3,25.9,1.7
+test_hidden,test,3 + overhang per class,26,25.23,25.23,69.96,67.6,84.6,0.0
