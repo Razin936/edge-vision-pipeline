@@ -1,0 +1,33 @@
+split,table,group,objects,recall_pct,bias_m,median_abs_m,p90_abs_m,median_rel_pct,too_far_10pct,too_near_10pct
+val,recall,0-10 m,55,96.4,,,,,,
+val,recall,10-20 m,70,90.0,,,,,,
+val,recall,20-30 m,84,77.4,,,,,,
+val,recall,30-40 m,77,68.8,,,,,,
+val,recall,40-60 m,84,76.2,,,,,,
+val,recall,60-80 m,38,47.4,,,,,,
+val,distance,true box (part 1),316,,-0.04,0.66,3.71,3.3,10.1,12.3
+val,distance,YOLO box,316,,-0.01,0.77,3.91,4.2,9.8,13.6
+val,distance_yolo_bin,0-10 m,53,,-0.44,0.56,0.7,20.8,5.7,62.3
+val,distance_yolo_bin,10-20 m,63,,0.24,0.35,1.71,2.3,7.9,1.6
+val,distance_yolo_bin,20-30 m,65,,0.04,1.05,3.15,3.7,10.8,10.8
+val,distance_yolo_bin,30-40 m,53,,0.05,1.19,3.4,3.3,11.3,0.0
+val,distance_yolo_bin,40-60 m,64,,-0.12,2.08,5.11,4.5,14.1,0.0
+val,distance_yolo_bin,60-80 m,18,,-1.81,3.13,8.26,5.1,5.6,11.1
+val,hidden_flag,flagged hidden / hidden,0,0.0,,,,,,
+val,hidden_flag,flagged visible / visible,316,2.2,,,,,,
+test,recall,0-10 m,202,96.5,,,,,,
+test,recall,10-20 m,271,83.4,,,,,,
+test,recall,20-30 m,288,60.4,,,,,,
+test,recall,30-40 m,203,41.4,,,,,,
+test,recall,40-60 m,197,41.1,,,,,,
+test,recall,60-80 m,119,39.5,,,,,,
+test,distance,true box (part 1),807,,-0.16,0.38,1.79,2.4,2.5,1.9
+test,distance,YOLO box,807,,-0.11,0.52,4.4,3.4,7.6,8.1
+test,distance_yolo_bin,0-10 m,195,,-0.02,0.18,0.61,2.9,5.1,7.7
+test,distance_yolo_bin,10-20 m,226,,-0.17,0.34,1.33,2.5,2.2,5.8
+test,distance_yolo_bin,20-30 m,174,,-0.29,0.83,2.92,3.4,5.7,8.0
+test,distance_yolo_bin,30-40 m,84,,0.29,1.71,6.58,5.0,17.9,6.0
+test,distance_yolo_bin,40-60 m,81,,-0.31,2.37,10.66,5.2,19.8,16.0
+test,distance_yolo_bin,60-80 m,47,,-2.02,3.84,11.25,5.8,10.6,10.6
+test,hidden_flag,flagged hidden / hidden,0,0.0,,,,,,
+test,hidden_flag,flagged visible / visible,807,3.5,,,,,,
