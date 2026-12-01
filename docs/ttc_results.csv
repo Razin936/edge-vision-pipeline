@@ -1,0 +1,15 @@
+split,window_frames,corridor_samples,approaching_samples,approach_objects,closing_bias,closing_median_abs,closing_p90_abs,ttc_samples,ttc_median_abs_s,ttc_median_rel_pct,critical_samples,warning_recall_pct,false_alarm_pct
+train,2,388,100,10,-0.51,1.15,5.68,98,0.28,19.5,85,76.5,2.06
+train,5,387,100,10,-0.22,0.94,3.37,98,0.16,12.9,85,80.0,2.41
+train,10,383,100,10,-0.35,0.76,2.19,98,0.11,12.5,85,78.8,3.15
+train,15,380,100,10,-0.12,0.73,2.02,98,0.1,14.4,85,77.6,4.24
+val,2,0,0,0,nan,nan,nan,0,nan,nan,0,nan,nan
+val,5,0,0,0,nan,nan,nan,0,nan,nan,0,nan,nan
+val,10,0,0,0,nan,nan,nan,0,nan,nan,0,nan,nan
+val,15,0,0,0,nan,nan,nan,0,nan,nan,0,nan,nan
+test,2,131,32,1,0.32,1.41,9.17,32,0.42,24.6,27,81.5,11.0
+test,5,130,31,1,0.31,0.66,4.86,31,0.28,16.7,26,84.6,4.0
+test,10,124,27,1,0.58,0.79,4.2,27,0.33,25.5,22,100.0,6.12
+test,15,118,24,1,1.92,1.92,3.95,24,0.53,33.2,19,100.0,9.47
+test clear_noon,10,0,0,0,nan,nan,nan,0,nan,nan,0,nan,nan
+test rain_night,10,124,27,1,0.58,0.79,4.2,27,0.33,25.5,22,100.0,6.12
