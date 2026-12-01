@@ -1,0 +1,11 @@
+runtime,device,precision,compile_s,median_ms,p90_ms,p99_ms
+PyTorch,CPU,fp32,0.0,63.03,83.24,99.6
+OpenVINO,CPU,fp32,0.26,40.68,63.16,78.69
+OpenVINO,CPU,fp16,0.37,37.01,44.67,56.31
+OpenVINO,CPU,int8,0.79,27.14,45.17,75.17
+OpenVINO,GPU,fp32,3.32,3.15,3.37,3.74
+OpenVINO,GPU,fp16,0.33,3.16,3.58,4.19
+OpenVINO,GPU,int8,5.09,3.39,3.65,3.88
+OpenVINO,NPU,fp32,2.19,5.87,6.51,11.09
+OpenVINO,NPU,fp16,1.94,5.65,6.19,6.76
+OpenVINO,NPU,int8,2.73,6.24,6.75,7.88

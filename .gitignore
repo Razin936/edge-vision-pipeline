@@ -21,3 +21,4 @@ Thumbs.db
 data/raw_tl*/
 data/tl_crops/
 data/raw_seq*/
+ml/weights/
