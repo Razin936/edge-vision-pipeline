@@ -8,7 +8,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-LABELS = ["red", "yellow", "green", "back_side"]
+LABELS = ["red", "yellow", "green", "back"]
 INPUT_W, INPUT_H = 32, 64   # traffic lights are tall: 32 wide x 64 high
 
 

@@ -1,8 +1,11 @@
 """Cut out traffic-light head crops with ground-truth labels from the traffic-light runs.
 
 Label per crop (from the simulator, not from colours in the image):
-  red / yellow / green : head faces the camera, state from tl_states.jsonl
-  back_side            : head faces away or sideways (lamps not visible)
+  red / yellow / green : head faces the camera (within 45 deg), state from tl_states.jsonl
+  back                 : camera is behind the lamp face (90 deg or more): lamps cannot be seen
+  45 to 90 deg         : skipped. Measured: at grazing angles (75 to 90 deg) lit lamps are often still
+                         visible from the side, so "back" would contradict the image.
+Whether a light is meant for the ego lane is a separate, geometric question (light-to-lane association).
 Facing: lamp direction = head box yaw + 90 degrees (checked against the stop lines,
 see the agreement printout). Splits by town, same as build_dataset.py.
 
@@ -31,14 +34,14 @@ OUT_DIR = REPO_ROOT / "data" / "tl_crops"
 
 SPLIT_BY_TOWN = {"Town05_Opt": "val", "Town02_Opt": "test"}   # same as build_dataset.py, all others: train
 SPLITS = ["train", "val", "test"]
-LABELS = ["red", "yellow", "green", "back_side"]
+LABELS = ["red", "yellow", "green", "back"]
 STATE_TO_LABEL = {"Red": "red", "Yellow": "yellow", "Green": "green"}   # Off and Unknown are skipped
 
 MIN_HEAD_HEIGHT_M = 0.8   # smaller heads are pedestrian parts (0.2 m and 0.5 m in Town10HD), not car lights
 MIN_BOX_HEIGHT_PX = 10    # smaller crops are too blurry to read a state
 MIN_VISIBLE = 0.2         # share of traffic-light pixels in the box (same rule as make_labels.py)
-FRONT_MAX_DEG = 45        # camera within 45 deg of the lamp direction: lamps visible
-BACK_SIDE_MIN_DEG = 75    # 75 deg or more: back or side view; in between: ambiguous, skipped
+FRONT_MAX_DEG = 45        # camera within 45 deg of the lamp direction: lamps clearly visible
+BACK_MIN_DEG = 90         # camera behind the lamp face: lamps cannot be seen; 45 to 90 is skipped
 CROP_MARGIN = 0.25        # extra border around the box, as share of the longer box side
 
 
@@ -171,10 +174,10 @@ def main():
                     if label is None:
                         skipped[f"state {state}"] += 1
                         continue
-                elif facing >= BACK_SIDE_MIN_DEG:
-                    label = "back_side"
+                elif facing >= BACK_MIN_DEG:
+                    label = "back"
                 else:
-                    skipped["ambiguous angle"] += 1
+                    skipped["grazing angle 45-90"] += 1
                     continue
 
                 pad = int(round(CROP_MARGIN * max(bw, bh)))
