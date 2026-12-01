@@ -1,0 +1,6 @@
+result,boxes,reference_boxes,matched_pct,mean_coord_diff_px,max_coord_diff_px,mean_conf_diff,precision,recall
+Python reference (FP32 CPU),1317,1317,100.0,0.0,0.0,0.0,0.7282,0.5026
+C++ fp32_CPU,1317,1317,100.0,0.0,0.0,0.0,0.7282,0.5026
+C++ fp32_GPU,1324,1317,99.77,0.18,3.66,0.001,0.7251,0.5031
+C++ fp32_NPU,1323,1317,99.77,0.174,1.35,0.0009,0.7256,0.5031
+C++ int8_CPU,1266,1317,91.88,0.777,24.57,0.0282,0.7401,0.4911
