@@ -7,6 +7,9 @@ Traffic-light batch (own folder, so data/raw stays untouched):
 Rare-class batch (all lights frozen yellow):
     python carla_tools/batch_record.py --out data/raw_tl_yellow --seed-base 3000 --samples 40
         --force-tl-state Yellow --towns Town01_Opt Town02_Opt Town03_Opt Town05_Opt Town10HD_Opt
+Continuous sequences for tracking (10 Hz, 20 s each):
+    python carla_tools/batch_record.py --out data/raw_seq --seed-base 4000 --samples 200 --every-ticks 2
+        --no-previews --towns Town02_Opt Town03_Opt Town05_Opt Town10HD_Opt --weathers clear_noon rain_night
 
 Resumable: finished runs are written to <out>/batch_log.jsonl and skipped on restart.
 """
@@ -35,6 +38,9 @@ def parse_args():
     parser.add_argument("--seed-base", type=int, default=1000, help="run number i gets seed seed_base + i")
     parser.add_argument("--force-tl-state", default=None, choices=["Red", "Yellow", "Green"],
                         help="passed to the recorder: freeze all traffic lights in this state")
+    parser.add_argument("--every-ticks", type=int, default=0,
+                        help="passed to the recorder: save every N ticks (continuous sequence)")
+    parser.add_argument("--no-previews", action="store_true", help="passed to the recorder: no preview images")
     return parser.parse_args()
 
 
@@ -81,6 +87,10 @@ def main():
                    "--samples", str(args.samples), "--seed", str(seed), "--out", args.out]
         if args.force_tl_state:
             command += ["--force-tl-state", args.force_tl_state]
+        if args.every_ticks:
+            command += ["--every-ticks", str(args.every_ticks)]
+        if args.no_previews:
+            command += ["--no-previews"]
         record = subprocess.run(command)
         newest = newest_run(raw_dir)
         run_dir = newest if newest is not None and newest != before else None

@@ -4,6 +4,7 @@ Example:
     python carla_tools/record_dataset.py --town Town03_Opt --weather rain_night --samples 100
     python carla_tools/record_dataset.py --town Town02_Opt --out data/raw_tl   (other output folder)
     python carla_tools/record_dataset.py --force-tl-state Yellow                (all lights frozen yellow)
+    python carla_tools/record_dataset.py --every-ticks 2 --no-previews          (continuous 10 Hz sequence)
 """
 
 import argparse
@@ -65,6 +66,10 @@ def parse_args():
     parser.add_argument("--out", default="data/raw", help="output folder, relative to the repo (default: data/raw)")
     parser.add_argument("--force-tl-state", default=None, choices=["Red", "Yellow", "Green"],
                         help="freeze all traffic lights in this state (rare-class collection); cars then ignore lights")
+    parser.add_argument("--every-ticks", type=int, default=0,
+                        help="save every N simulation ticks, also when standing (continuous sequence, "
+                             "2 = 10 Hz); default 0 = save every 4 m driven")
+    parser.add_argument("--no-previews", action="store_true", help="do not save depth_vis/semantic_vis (less disk)")
     return parser.parse_args()
 
 
@@ -118,6 +123,25 @@ def traffic_light_actors(lights):
     return info
 
 
+def actor_states(world):
+    """Ground truth of every vehicle (including our car) and pedestrian in this frame.
+    World coordinates (CARLA axes, metres), velocity in m/s, box extent = half size in metres."""
+    states = []
+    for kind, pattern in (("vehicle", "vehicle.*"), ("walker", "walker.pedestrian.*")):
+        for actor in world.get_actors().filter(pattern):
+            t, v = actor.get_transform(), actor.get_velocity()
+            box = actor.bounding_box
+            states.append({
+                "id": actor.id, "kind": kind, "type": actor.type_id,
+                "location": [round(t.location.x, 3), round(t.location.y, 3), round(t.location.z, 3)],
+                "yaw": round(t.rotation.yaw, 2), "pitch": round(t.rotation.pitch, 2),
+                "velocity": [round(v.x, 3), round(v.y, 3), round(v.z, 3)],
+                "extent": [round(box.extent.x, 3), round(box.extent.y, 3), round(box.extent.z, 3)],
+                "box_center": [round(box.location.x, 3), round(box.location.y, 3), round(box.location.z, 3)],
+            })
+    return states
+
+
 def spawn_ego(world, blueprints, rng, spawn_index):
     """Spawn our car at the given spawn point, or at a random free one."""
     spawn_points = world.get_map().get_spawn_points()
@@ -134,6 +158,7 @@ def main():
     args = parse_args()
     rng = random.Random(args.seed)
     max_steps = max(5000, args.samples * STEPS_PER_SAMPLE)
+    save_previews = SAVE_PREVIEWS and not args.no_previews
 
     client = carla.Client(HOST, PORT)
     client.set_timeout(120.0)   # loading a new map can take a while
@@ -151,7 +176,7 @@ def main():
     # Output folder, e.g. data/raw/run_20261128_233500_Town03_Opt_rain_night/
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_dir = REPO_ROOT / args.out / f"run_{stamp}_{town}_{args.weather}"
-    folders = list(SENSORS) + (["depth_vis", "semantic_vis"] if SAVE_PREVIEWS else [])
+    folders = list(SENSORS) + (["depth_vis", "semantic_vis"] if save_previews else [])
     for name in folders:
         (run_dir / name).mkdir(parents=True, exist_ok=True)
 
@@ -219,9 +244,12 @@ def main():
             queues[name] = queue.Queue()
             camera.listen(queues[name].put)
 
-        print(f"Recording {args.samples} samples to {run_dir}")
+        mode = f"every {args.every_ticks} ticks ({1 / (FIXED_DELTA * args.every_ticks):.0f} Hz)" \
+            if args.every_ticks > 0 else f"every {MIN_DISTANCE:.0f} m driven"
+        print(f"Recording {args.samples} samples, {mode}, to {run_dir}")
         poses = []           # camera pose of every saved frame
         tl_states = []       # state of every traffic light in every saved frame
+        actor_log = []       # ground truth of every vehicle and pedestrian in every saved frame
         last_location = None # where the car was at the last saved frame
         distance_total = 0.0 # metres driven between saved frames
         saved = 0
@@ -234,13 +262,20 @@ def main():
             if step <= WARMUP_TICKS:
                 continue
 
-            # Save only when the car has moved far enough since the last saved frame
             location = vehicle.get_location()
-            if last_location is not None:
-                moved = location.distance(last_location)
-                if moved < MIN_DISTANCE:
+            if args.every_ticks > 0:
+                # Continuous sequence: fixed time step, also while standing
+                if (step - WARMUP_TICKS) % args.every_ticks != 0:
                     continue
-                distance_total += moved
+                if last_location is not None:
+                    distance_total += location.distance(last_location)
+            else:
+                # Save only when the car has moved far enough since the last saved frame
+                if last_location is not None:
+                    moved = location.distance(last_location)
+                    if moved < MIN_DISTANCE:
+                        continue
+                    distance_total += moved
             last_location = location
 
             stem = f"{saved:06d}"
@@ -248,7 +283,7 @@ def main():
             data["depth"].save_to_disk(str(run_dir / "depth" / f"{stem}.png"), carla.ColorConverter.Raw)
             data["semantic"].save_to_disk(str(run_dir / "semantic" / f"{stem}.png"), carla.ColorConverter.Raw)
             data["instance"].save_to_disk(str(run_dir / "instance" / f"{stem}.png"))
-            if SAVE_PREVIEWS:
+            if save_previews:
                 data["depth"].save_to_disk(str(run_dir / "depth_vis" / f"{stem}.png"),
                                            carla.ColorConverter.LogarithmicDepth)
                 data["semantic"].save_to_disk(str(run_dir / "semantic_vis" / f"{stem}.png"),
@@ -262,6 +297,9 @@ def main():
             states = {str(light.id): str(light.get_state()) for light in lights}
             tl_states.append({"stem": stem, "frame": frame, "states": states})
 
+            # Ground truth of all road users in this frame (for tracking, speed and time-to-collision)
+            actor_log.append({"stem": stem, "frame": frame, "actors": actor_states(world)})
+
             saved += 1
             if saved % 10 == 0:
                 print(f"Saved {saved}/{args.samples} (step {step}, {distance_total:.0f} m driven)")
@@ -271,6 +309,7 @@ def main():
 
         (run_dir / "poses.jsonl").write_text("\n".join(json.dumps(p) for p in poses) + "\n")
         (run_dir / "tl_states.jsonl").write_text("\n".join(json.dumps(s) for s in tl_states) + "\n")
+        (run_dir / "actors.jsonl").write_text("\n".join(json.dumps(a) for a in actor_log) + "\n")
 
         # Metadata: everything needed to understand and reproduce this run
         meta = {
@@ -283,16 +322,19 @@ def main():
             "fixed_delta_seconds": FIXED_DELTA,
             "warmup_ticks": WARMUP_TICKS,
             "min_distance_m": MIN_DISTANCE,
+            "every_ticks": args.every_ticks,
             "distance_driven_m": round(distance_total, 1),
             "num_samples": saved,
             "steps": step,
             "vehicle": "vehicle.tesla.model3",
+            "ego_id": vehicle.id,
             "spawn_index": spawn_index,
             "seed": args.seed,
             "num_vehicles": len(vehicle_ids),
             "num_walkers": len(walker_ids),
             "pedestrian_cross_factor": PEDESTRIAN_CROSS,
             "forced_tl_state": args.force_tl_state,
+            "previews_saved": save_previews,
             "camera": {
                 "width": IMAGE_W, "height": IMAGE_H, "fov_deg": FOV,
                 "mount_m": {"x": 1.5, "y": 0.0, "z": 1.4},
@@ -310,6 +352,9 @@ def main():
                                              "stop waypoints [x, y, driving yaw]",
                 "tl_states.jsonl": "one line per frame: state of every light actor id "
                                    "(Red, Yellow, Green, Off, Unknown)",
+                "actors.jsonl": "one line per frame: every vehicle (incl. ego, see ego_id) and pedestrian: "
+                                "id, kind, type, world location, yaw, pitch, velocity m/s, "
+                                "box extent (half size) and box centre offset, metres",
             },
         }
         (run_dir / "meta.json").write_text(json.dumps(meta, indent=2))
