@@ -7,7 +7,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(OpenCV REQUIRED)
 find_package(OpenVINO REQUIRED COMPONENTS Runtime)
 
-# YOLO26n on OpenVINO: timing per stage and detections as CSV (for the parity check against Python)
-add_executable(detect_bench src/detect_bench.cpp)
-target_include_directories(detect_bench PRIVATE src)
-target_link_libraries(detect_bench PRIVATE ${OpenCV_LIBS} openvino::runtime)
+# detect_bench : YOLO26n on OpenVINO, timing per stage and detections as CSV (parity check against Python)
+# tl_bench     : TLNet on the traffic-light test crops, parity with Python and time per crop
+# pipeline_demo: YOLO finds traffic lights, TLNet reads their state, timing and annotated frames
+foreach(target detect_bench tl_bench pipeline_demo)
+    add_executable(${target} src/${target}.cpp)
+    target_include_directories(${target} PRIVATE src)
+    target_link_libraries(${target} PRIVATE ${OpenCV_LIBS} openvino::runtime)
+endforeach()

@@ -4,7 +4,7 @@ Real-time image processing and computer vision pipeline, from camera to edge dep
 
 - Classical image processing (OpenCV, C++) and deep learning (PyTorch, YOLO)
 - Training data generated in the CARLA simulator, validated on real images
-- Edge deployment: OpenVINO (Intel) and TensorRT (NVIDIA Jetson), INT8
+- Edge deployment: OpenVINO in C++ on CPU, integrated GPU and NPU, FP16 and INT8
 - Industrial module: GenICam camera acquisition and anomaly detection
 - Closed-loop scenario tests and image-replay regression tests in CI
 
@@ -37,8 +37,9 @@ Labels stay exact at night and in rain, because they come from segmentation, not
 (clear noon, rain, fog, sunset, rain at night), one frame every 4 m driven.
 
 Split by town, so validation and test use streets the model has never seen:
-train = Town03, 04, 05, 10HD (1,400 images, at most 10% without objects),
-validation = Town01 (400), test = Town02 (400).
+train = Town01, 03, 04, 10HD (1,487 images, about 10 % without objects),
+validation = Town05 (400), test = Town02 (400). Town01 moved into training after the YOLO error analysis
+(see Object detection); the lane baseline below was evaluated with the earlier split.
 
 Full class counts per split, town and weather: [docs/dataset_stats.md](docs/dataset_stats.md)
 
@@ -95,25 +96,6 @@ Low precision in rain and at sunset comes from reflections on the road surface, 
 ![Lane pixels](docs/images/sample_lane_pixels.png)
 
 Green: correct, red: false alarm, blue: missed (rain, Town10HD).
-
-### Lane detection (line search and fit)
-
-Sliding windows follow each own-lane line on the paint mask. Each window locks on its densest column, so spread-out clutter is ignored. A curve x = a z² + b z + c is then fitted in metres, with one outlier-removal pass. The whole chain (warp, mask, search, fit) takes about 2.5 ms per frame on a laptop CPU.
-
-![Lane fit](docs/images/sample_lane_fit.png)
-
-Evaluated with `lane_line_eval` on 1,600 frames of the training towns against CARLA ground truth. A line counts as correct within 30 cm of real paint; the error is the sideways distance to the paint centre.
-
-| Weather | Recall | Wrong lines | Median error at 5 / 10 / 20 m | p95 at 5 m |
-|---|---|---|---|---|
-| Clear noon | 68 % | 52 of 438 (12 %) | 1 / 1 / 2 cm | 8 cm |
-| Clear sunset | 64 % | 41 of 431 (10 %) | 1 / 2 / 2 cm | 8 cm |
-| Fog | 84 % | 18 of 499 (4 %) | 1 / 1 / 1 cm | 7 cm |
-| Rain noon | 65 % | 109 of 505 (22 %) | 2 / 4 / 6 cm | 14 cm |
-| Rain night | 82 % | 54 of 552 (10 %) | 1 / 2 / 2 cm | 13 cm |
-
-When a line is found on paint, it is accurate to a few centimetres. The weak points are coverage (64 to 84 % of lines found) and wrong lines (kerbs, reflections), worst in rain at 22 %. Wrong lines are the safety-relevant failure, so the next step is plausibility checks (lane width, parallel lines).
-
 
 ### Lane detection (line search and fit)
 
@@ -351,4 +333,58 @@ because the autopilot keeps safe gaps. The chain works, but validating an AEB ne
 **Known limitations:** flat-road assumption fails on hills and non-road surfaces; hidden bottoms are not handled;
 one overhang per class ignores the viewing direction; recall drops beyond 30 m and at night in rain.
 
-Status: MVP complete (data pipeline, C++ lane detection, YOLO detection, sim-to-real on KITTI). Next: tracking and distance, OpenVINO edge deployment, closed-loop AEB over CAN.
+
+## Edge deployment: OpenVINO in C++
+
+Baseline: YOLO26n in PyTorch on the laptop CPU takes 63 ms per 800 x 800 frame. Deployed with Intel OpenVINO 2026.5
+on the same laptop (Core Ultra 7 258V with CPU, Arc 140V integrated GPU and NPU), inference code in C++ (`inference/`).
+
+**Accuracy per precision** (Ultralytics val, CPU, batch 1, 800 x 800). INT8 is post-training quantisation with NNCF,
+calibrated on 372 images from the training towns only.
+
+| Model | Size | Val (Town05) mAP50 | Test (Town02) mAP50 | Test mAP50-95 |
+|---|---|---|---|---|
+| PyTorch FP32 | 5.2 MB | 0.646 | 0.554 | 0.371 |
+| OpenVINO FP32 | 9.7 MB | 0.646 | 0.554 | 0.371 |
+| OpenVINO FP16 | 4.9 MB | 0.645 | 0.555 | 0.371 |
+| OpenVINO INT8 | 2.6 MB | 0.635 | 0.550 | 0.364 |
+
+**Pure inference latency per device** (200 runs, latency mode):
+
+| Device | FP32 | FP16 | INT8 | p99 |
+|---|---|---|---|---|
+| PyTorch, CPU | 63 ms | | | 100 ms |
+| OpenVINO, CPU | 41 ms | 37 ms | 27 ms | 56 to 79 ms |
+| **OpenVINO, Arc GPU** | **3.2 ms** | 3.2 ms | 3.4 ms | **3.7 to 4.2 ms** |
+| OpenVINO, NPU | 5.9 ms | 5.7 ms | 6.2 ms | 6.8 to 11 ms |
+
+**C++ application:** letterbox preprocessing written straight into the input tensor, inference, decoding of the
+13,125 candidate boxes, per-class NMS; the traffic-light classifier (TLNet) runs on every detected traffic light.
+
+- **Parity:** C++ on the CPU is bit-identical to Python (1,317 of 1,317 test boxes, 0.0 px difference). GPU and NPU
+  (FP16 inside) give 99.8 % identical boxes with unchanged recall (0.503). INT8: 92 % identical, recall 0.491 (−1.2 pp).
+- **End-to-end per frame** (preprocess + inference + decode + NMS, 400 test frames):
+  CPU FP32 38.3 ms (p99 82.3), CPU INT8 19.4 ms (p99 36.7), **GPU 5.7 ms (p99 7.3)**, NPU 11.5 ms (p99 14.4).
+- **TLNet in C++:** macro F1 0.980 (identical to Python), 0.11 ms per crop (PyTorch 0.83 ms), 4 crops in 0.28 ms.
+- **Full step, YOLO on the GPU + TLNet on the CPU:** 5.6 ms median, 7.9 ms p99 per frame (172 traffic lights in 400 frames).
+
+![C++ pipeline](docs/images/pipeline_cpp_sample.jpg)
+*C++ pipeline on the test town: YOLO boxes, traffic lights coloured by the state TLNet reads, with its probability.*
+
+**Findings**
+- The device matters more than the precision: the GPU is 20x faster than PyTorch on the CPU. INT8 only helps on the
+  CPU (41 → 27 ms); the GPU and NPU compute in FP16 internally, so INT8 gives them no gain for this small model.
+- Worst cases decide real-time suitability: the CPU's p99 reaches twice its median (it shares time with the OS);
+  the GPU stays within 30 % of its median.
+- Preprocessing is now 27 % of the GPU frame time (1.5 of 5.7 ms): the next optimisation is to move it into the
+  model on the GPU (OpenVINO PrePostProcessor).
+- Not measured: power consumption, the main reason to choose the NPU in a real product.
+
+Possible next steps: preprocessing on the GPU, distance and tracker in C++, asynchronous pipelining
+(next frame's inference while the current one is post-processed), power measurement.
+
+Build (OpenVINO 2026.5 archive and OpenCV 5.1.0):
+    cmake -S inference -B inference\build -DOpenCV_DIR=<opencv>\build -DOpenVINO_DIR=<openvino>\runtime\cmake
+    cmake --build inference\build --config Release
+
+Status: MVP complete, plus traffic-light state classifier, distance and tracking, and OpenVINO C++ deployment. Next: closed-loop AEB over CAN.
