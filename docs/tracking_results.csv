@@ -1,0 +1,15 @@
+split,variant,true_objects,missed,false,id_switches,MOTA,IDF1,MT_pct
+train,detector only (new id each frame),2362,626,138,1687,-0.038,0.023,42.3
+train,IoU tracker (no motion model),2362,770,119,77,0.591,0.65,30.8
+train,Kalman (SORT idea),2362,764,119,53,0.604,0.634,28.8
+train,Kalman + low-conf round,2362,654,215,34,0.618,0.695,36.5
+val,detector only (new id each frame),312,187,23,121,-0.061,0.017,16.7
+val,IoU tracker (no motion model),312,204,16,9,0.266,0.372,16.7
+val,Kalman (SORT idea),312,203,20,3,0.276,0.463,16.7
+val,Kalman + low-conf round,312,137,31,0,0.462,0.676,16.7
+test,detector only (new id each frame),1649,742,59,881,-0.02,0.02,22.6
+test,IoU tracker (no motion model),1649,842,20,38,0.454,0.552,16.1
+test,Kalman (SORT idea),1649,839,17,29,0.463,0.569,16.1
+test,Kalman + low-conf round,1649,756,105,28,0.461,0.591,19.4
+test,"final, clear_noon",500,173,39,2,0.572,0.681,25.0
+test,"final, rain_night",1149,583,66,26,0.413,0.547,18.5
