@@ -387,4 +387,95 @@ Build (OpenVINO 2026.5 archive and OpenCV 5.1.0):
     cmake -S inference -B inference\build -DOpenCV_DIR=<opencv>\build -DOpenVINO_DIR=<openvino>\runtime\cmake
     cmake --build inference\build --config Release
 
+
+
+## Closed-loop AEB over CAN
+
+Distributed Automatic Emergency Braking (AEB) architecture using Python for perception and vehicle control,
+MATLAB/Simulink for braking decisions, and Vector Virtual CAN for communication without physical hardware.
+
+### CAN communication and DBC
+
+Classical CAN at 500 kbit/s, standard 11-bit identifiers and 8-byte payloads.
+A shared DBC database (`can/aeb.dbc`) defines message layouts, signal scaling, physical units and ECU responsibilities.
+
+| Message | CAN ID | Sender | Signals |
+|---|---|---|---|
+| ObjectInfo | 0x100 | Camera ECU | Distance, closing speed, TTC, object class, validity |
+| AEB_Request | 0x200 | AEB ECU | Braking state, requested deceleration |
+| VehicleState | 0x300 | Vehicle Bridge | Ego speed, applied brake |
+
+### End-to-end communication protection
+
+Implemented in Python (`can/e2e.py`) and MATLAB (`simulink/crc8_j1850.m`).
+
+- CRC-8/SAE-J1850: polynomial 0x1D, initial value 0xFF, final XOR 0xFF.
+- CRC calculated over the first seven payload bytes and stored in the eighth byte.
+- 4-bit rolling alive counter (0 to 15) with automatic wrap-around.
+- Counter validation tolerates one missed message and rejects repeated counters and unexpected jumps.
+- Protection inspired by automotive E2E concepts, not a complete AUTOSAR E2E implementation.
+
+### Communication and fault injection results
+
+Test environment: Windows 11, MATLAB R2025b, Vehicle Network Toolbox,
+Vector Virtual CAN, python-can 4.6.1 and cantools 45.3.0.
+
+| Test | Result |
+|---|---|
+| Python to MATLAB communication | PASS |
+| MATLAB to Python communication | PASS |
+| Shared DBC decoding | All 7 ObjectInfo signals matched |
+| Standard CRC8 test vector | 0x4B in Python and MATLAB |
+| Received protected payload CRC | 0xDB in Python and MATLAB |
+| Single-bit corruption detection | Detected in both implementations |
+| Frozen alive counter | Rejected |
+| Unexpected counter jump | Rejected |
+| One missed message | Accepted |
+| Counter wrap-around | PASS |
+
+Example protected ObjectInfo message:
+
+    CAN ID: 0x100
+    Payload: 0E 06 E2 04 0C 10 00 DB
+
+MATLAB decoded the transmitted physical values correctly:
+
+| Signal | Decoded value |
+|---|---|
+| Object distance | 15.5 m |
+| Closing speed | 12.5 m/s |
+| Time to collision | 1.2 s |
+| Object class | Car |
+| Object validity | 1 |
+| Alive counter | 0 |
+| CRC8 | 0xDB |
+
+**Fault injection:** changing the first payload byte from 0x0E to 0x0F
+changes the calculated CRC from 0xDB to 0x86. MATLAB detects the mismatch.
+
+**Findings**
+
+- Bidirectional communication between Python and MATLAB works without physical CAN hardware.
+- Both environments interpret the same DBC signal definitions correctly.
+- Independent Python and MATLAB CRC implementations produce identical results for the tested vectors.
+- Single-bit corruption is detected in both implementations.
+- Alive counter validation detects repeated counters and unexpected jumps.
+
+All 21 recorded smoke-test checks passed.
+
+![CAN CRC verification and fault injection](docs/images/can_smoke_test.png)
+
+*MATLAB CRC verification: the original CAN payload passes the integrity check, while single-bit corruption is detected successfully.*
+
+Full results: [docs/can_smoke_results.csv](docs/can_smoke_results.csv).
+
+**Known limitations:** continuous real-time communication, timeout monitoring,
+controller fault recovery, Simulink AEB decision logic and closed-loop
+CARLA validation are not yet tested.
+
+Status: CAN communication infrastructure and basic E2E protection verified.
+Next: targeted CARLA driving scenarios (stopped vehicle, slower vehicle,
+braking lead vehicle and cut-in).
+
+
 Status: MVP complete, plus traffic-light state classifier, distance and tracking, and OpenVINO C++ deployment. Next: closed-loop AEB over CAN.

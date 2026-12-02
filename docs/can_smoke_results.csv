@@ -1,0 +1,23 @@
+
+Test,Expected,Actual,Status
+Python to MATLAB CAN ID,0x123,0x123,PASS
+Python to MATLAB payload,0A 14 1E,0A 14 1E,PASS
+MATLAB to Python CAN ID,0x200,0x200,PASS
+MATLAB to Python payload,28 32 3C,28 32 3C,PASS
+Python DBC message count,3,3,PASS
+MATLAB DBC message count,3,3,PASS
+Object distance decoding (m),15.5,15.5,PASS
+Closing speed decoding (m/s),12.5,12.5,PASS
+TTC decoding (s),1.2,1.2,PASS
+Python standard CRC8,0x4B,0x4B,PASS
+MATLAB standard CRC8,0x4B,0x4B,PASS
+Python valid payload,True,True,PASS
+Python corrupted payload,False,False,PASS
+Alive counter normal,True,True,PASS
+Alive counter missed message,True,True,PASS
+Alive counter frozen,False,False,PASS
+Alive counter invalid jump,False,False,PASS
+Alive counter wrap-around,True,True,PASS
+Cross-platform CRC8,0xDB,0xDB,PASS
+MATLAB valid payload,1,1,PASS
+MATLAB corrupted payload,0,0,PASS

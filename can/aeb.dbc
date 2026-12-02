@@ -1,0 +1,33 @@
+
+VERSION "1.0"
+
+NS_ :
+
+BS_:
+
+BU_: CameraECU AEB_ECU VehicleBridge
+
+BO_ 256 ObjectInfo: 8 CameraECU
+ SG_ ObjDistance : 0|16@1+ (0.01,0) [0|655.35] "m" AEB_ECU
+ SG_ ObjClosingSpeed : 16|16@1- (0.01,0) [-327.68|327.67] "m/s" AEB_ECU
+ SG_ ObjTTC : 32|8@1+ (0.1,0) [0|25.5] "s" AEB_ECU
+ SG_ ObjClass : 40|4@1+ (1,0) [0|3] "" AEB_ECU
+ SG_ ObjValid : 44|1@1+ (1,0) [0|1] "" AEB_ECU
+ SG_ AliveCounter : 48|4@1+ (1,0) [0|15] "" AEB_ECU
+ SG_ CRC8 : 56|8@1+ (1,0) [0|255] "" AEB_ECU
+
+BO_ 512 AEB_Request: 8 AEB_ECU
+ SG_ AebState : 0|3@1+ (1,0) [0|4] "" VehicleBridge
+ SG_ DecelRequest : 8|16@1+ (0.001,0) [0|10] "m/s2" VehicleBridge
+ SG_ AliveCounter : 48|4@1+ (1,0) [0|15] "" VehicleBridge
+ SG_ CRC8 : 56|8@1+ (1,0) [0|255] "" VehicleBridge
+
+BO_ 768 VehicleState: 8 VehicleBridge
+ SG_ EgoSpeed : 0|16@1+ (0.01,0) [0|655.35] "m/s" AEB_ECU
+ SG_ BrakeApplied : 16|8@1+ (0.004,0) [0|1] "" AEB_ECU
+ SG_ AliveCounter : 48|4@1+ (1,0) [0|15] "" AEB_ECU
+ SG_ CRC8 : 56|8@1+ (1,0) [0|255] "" AEB_ECU
+
+VAL_ 256 ObjClass 0 "Car" 1 "Truck" 2 "Pedestrian" 3 "Cyclist";
+VAL_ 256 ObjValid 0 "Invalid" 1 "Valid";
+VAL_ 512 AebState 0 "OFF" 1 "WARNING" 2 "PARTIAL_BRAKE" 3 "FULL_BRAKE" 4 "FAULT";

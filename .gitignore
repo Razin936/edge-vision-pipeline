@@ -1,3 +1,4 @@
+
 # Python environment
 .venv/
 __pycache__/
@@ -18,7 +19,23 @@ build/
 # Editor / OS
 .vscode/
 Thumbs.db
+
+# Datasets and model weights
 data/raw_tl*/
 data/tl_crops/
 data/raw_seq*/
 ml/weights/
+
+# Step 8a: CAN communication logs
+can/logs/
+
+# Step 8a: MATLAB and Simulink generated files
+simulink/slprj/
+*.slxc
+*.asv
+
+# Step 8a: CARLA scenario results
+scenarios/runs/
+
+# Step 9a: Industrial anomaly detection dataset
+data/mvtec/
