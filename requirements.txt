@@ -1,0 +1,35 @@
+# Python 3.12, Windows. Install with:
+#   python -m venv .venv
+#   .\.venv\Scripts\Activate.ps1
+#   pip install -r requirements.txt
+# torch and torchvision are the CPU builds (no NVIDIA GPU on the laptop).
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+# Simulator
+carla==0.9.16
+pygame==2.6.1
+
+# Core
+numpy==2.5.5
+opencv-python==5.1.0.95
+scipy==1.18.1
+matplotlib==3.11.2
+
+# Deep learning
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+ultralytics==8.4.223
+
+# Model export and edge deployment
+onnx==1.23.2
+onnxruntime==1.32.0
+onnxslim==0.1.99
+openvino==2026.5.0
+nncf==3.5.0
+
+# CAN communication
+python-can==4.6.1
+cantools==45.3.0
+
+# Data versioning
+dvc==3.67.1
