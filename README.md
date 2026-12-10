@@ -4,10 +4,27 @@ Real-time image processing and computer vision pipeline, from camera to edge dep
 
 - Classical image processing (OpenCV, C++) and deep learning (PyTorch, YOLO)
 - Training data generated in the CARLA simulator, validated on real images
-- Edge deployment: OpenVINO in C++ on CPU, integrated GPU and NPU, FP16 and INT8
+- Edge deployment: NVIDIA Jetson (TensorRT, own CUDA kernel) and Intel OpenVINO in C++ (CPU, GPU, NPU; FP16 and INT8)
 - Industrial module: GenICam camera acquisition and anomaly detection
 - Closed-loop scenario tests and image-replay regression tests in CI
 
+
+## Edge AI at a glance
+
+<img src="docs/images/jetson_nano_board.jpg" alt="Jetson Nano" width="260" align="right">
+
+Same YOLO26n detector, same 400 test images, accuracy checked box by box against the Python reference:
+
+| Platform | Runtime | Latency per frame | Board power | Same boxes as reference |
+|---|---|---|---|---|
+| **NVIDIA Jetson Nano** | **TensorRT FP16 + own CUDA kernel** | **74 ms** (MAXN), 107 ms (5 W) | **3.1 W** | 99.6 %, recall unchanged |
+| Intel Core Ultra laptop, Arc GPU | OpenVINO FP16, C++ | 5.7 ms | | 99.8 % |
+| Intel Core Ultra laptop, CPU | OpenVINO INT8, C++ | 19.4 ms | | 91.9 %, recall -1.2 pp |
+| Intel Core Ultra laptop, CPU | PyTorch (baseline) | 63 ms (inference only) | | reference |
+
+Details: [Jetson Nano: TensorRT and CUDA](jetson/README.md) and the section "Edge deployment: OpenVINO in C++" below.
+
+<br clear="right">
 
 ## Sample output
 
@@ -474,5 +491,21 @@ controller fault recovery, Simulink AEB decision logic and closed-loop
 CARLA validation are not yet tested.
 
 
+## Edge deployment: NVIDIA Jetson Nano (TensorRT and CUDA)
 
-Status: MVP complete, plus traffic-light state classifier, distance and tracking, OpenVINO C++ deployment, and virtual CAN with E2E protection (Python and MATLAB). Next: NVIDIA Jetson deployment (TensorRT, CUDA) and closed-loop AEB scenarios.
+The same detector on an NVIDIA Jetson Nano 4 GB (JetPack 4.6.1, CUDA 10.2, TensorRT 8.2), in C++ (`jetson/`):
+
+- **TensorRT FP16 engine** from ONNX (opset 13); all layers run on the GPU.
+- **Same detections as on the laptop:** 1,319 boxes, 99.6 % identical to the Python reference, mean shift 0.2 px,
+  recall unchanged (0.503).
+- **Own CUDA preprocessing kernel** (one thread per output pixel: padding, BGR to RGB, 0..1, HWC to CHW):
+  5.3x faster than OpenCV on the ARM CPU (9.9 to 1.9 ms), whole frame 82 to 74 ms, identical detections.
+- **Power** (on-board sensors): 3.1 W for the whole board while detecting in 5 W mode, about 0.33 J per frame.
+- **Lesson:** the power supply is part of the design. MAXN switched the board off on a micro-USB charger under
+  full GPU load, because the current peaks, not the average, decide.
+
+Full setup, build steps and results: [jetson/README.md](jetson/README.md).
+
+
+
+Status: MVP complete, plus traffic-light state classifier, distance and tracking, OpenVINO C++ deployment, NVIDIA Jetson deployment (TensorRT, own CUDA kernel, power), and virtual CAN with E2E protection (Python and MATLAB). Next: closed-loop AEB scenarios in CARLA.
