@@ -1,9 +1,12 @@
 // YOLO26n detector on TensorRT (Jetson): letterbox preprocessing, inference, decoding and NMS.
 // Port of inference/src/yolo_openvino.hpp: identical preprocessing and postprocessing, only the
 // inference engine differs. Square input (800 x 800), grey padding (114), RGB, values 0..1.
+// Preprocessing runs either on the ARM CPU (OpenCV, as on the laptop) or on the GPU (own CUDA kernel).
 // Model output [1, 4 + classes, N]: box centre x, centre y, width, height in input pixels,
 // then one score per class (already passed through a sigmoid). N = 13125 candidate boxes.
 #pragma once
+
+#include "preprocess_cuda.h"
 
 #include <NvInfer.h>
 #include <cuda_runtime_api.h>
@@ -30,12 +33,12 @@ struct Detection {
 };
 
 struct StageTimes {
-    double pre_ms = 0, infer_ms = 0, post_ms = 0;   // infer includes the copies to and from the GPU
+    double pre_ms = 0, infer_ms = 0, post_ms = 0;
 };
 
 struct Letterbox {
     float scale = 1.0f;
-    int left = 0, top = 0;
+    int left = 0, top = 0, new_w = 0, new_h = 0, right = 0, bottom = 0;
 };
 
 inline void check_cuda(cudaError_t err, const char* what) {
@@ -52,8 +55,10 @@ public:
 
 class YoloTensorRT {
 public:
-    explicit YoloTensorRT(const std::string& engine_path, float conf = 0.25f, float iou = 0.7f, int max_det = 300)
-        : conf_(conf), iou_(iou), max_det_(max_det) {
+    // gpu_preprocess: false = OpenCV on the ARM CPU, true = own CUDA kernel on the GPU
+    YoloTensorRT(const std::string& engine_path, bool gpu_preprocess, float conf = 0.25f, float iou = 0.7f,
+                 int max_det = 300)
+        : gpu_pre_(gpu_preprocess), conf_(conf), iou_(iou), max_det_(max_det) {
         std::ifstream file(engine_path, std::ios::binary);
         if (!file) throw std::runtime_error("Cannot open engine file " + engine_path);
         const std::vector<char> blob((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -82,6 +87,7 @@ public:
     ~YoloTensorRT() {
         cudaFree(buffers_[0]);
         cudaFree(buffers_[1]);
+        cudaFree(image_dev_);
     }
     YoloTensorRT(const YoloTensorRT&) = delete;
     YoloTensorRT& operator=(const YoloTensorRT&) = delete;
@@ -91,7 +97,7 @@ public:
     std::vector<Detection> detect(const cv::Mat& bgr, StageTimes* times = nullptr) {
         using clock = std::chrono::steady_clock;
         const auto t0 = clock::now();
-        const Letterbox lb = preprocess(bgr);
+        const Letterbox lb = gpu_pre_ ? preprocess_gpu(bgr) : preprocess_cpu(bgr);
         const auto t1 = clock::now();
         infer();
         const auto t2 = clock::now();
@@ -106,41 +112,65 @@ public:
     }
 
 private:
-    // Copy the prepared image to the GPU, run the engine, copy the raw output back
-    void infer() {
-        check_cuda(cudaMemcpy(buffers_[in_], input_host_.data(), input_host_.size() * sizeof(float),
-                              cudaMemcpyHostToDevice), "copy input to GPU");
-        if (!context_->executeV2(buffers_)) throw std::runtime_error("TensorRT inference failed");
-        check_cuda(cudaMemcpy(output_host_.data(), buffers_[out_], output_host_.size() * sizeof(float),
-                              cudaMemcpyDeviceToHost), "copy output from GPU");
-    }
-
-    // Keep aspect ratio, pad to size x size with grey, BGR -> RGB, 0..1, written into the input buffer as CHW
-    Letterbox preprocess(const cv::Mat& bgr) {
+    // Scale and padding of the letterbox (same rounding as Ultralytics)
+    Letterbox geometry(const cv::Mat& bgr) const {
         Letterbox lb;
         lb.scale = std::min(static_cast<float>(size_) / bgr.rows, static_cast<float>(size_) / bgr.cols);
-        const int new_w = static_cast<int>(std::lround(bgr.cols * lb.scale));
-        const int new_h = static_cast<int>(std::lround(bgr.rows * lb.scale));
-        const float dw = (size_ - new_w) / 2.0f, dh = (size_ - new_h) / 2.0f;
+        lb.new_w = static_cast<int>(std::lround(bgr.cols * lb.scale));
+        lb.new_h = static_cast<int>(std::lround(bgr.rows * lb.scale));
+        const float dw = (size_ - lb.new_w) / 2.0f, dh = (size_ - lb.new_h) / 2.0f;
         lb.left = static_cast<int>(std::lround(dw - 0.1f));
         lb.top = static_cast<int>(std::lround(dh - 0.1f));
-        const int right = static_cast<int>(std::lround(dw + 0.1f));
-        const int bottom = static_cast<int>(std::lround(dh + 0.1f));
+        lb.right = static_cast<int>(std::lround(dw + 0.1f));
+        lb.bottom = static_cast<int>(std::lround(dh + 0.1f));
+        return lb;
+    }
 
+    // CPU path: pad, BGR -> RGB, 0..1 with OpenCV, written into the host buffer as CHW, then copied to the GPU
+    Letterbox preprocess_cpu(const cv::Mat& bgr) {
+        const Letterbox lb = geometry(bgr);
         cv::Mat resized = bgr;
-        if (new_w != bgr.cols || new_h != bgr.rows)
-            cv::resize(bgr, resized, cv::Size(new_w, new_h), 0, 0, cv::INTER_LINEAR);
-        cv::copyMakeBorder(resized, padded_, lb.top, bottom, lb.left, right, cv::BORDER_CONSTANT,
+        if (lb.new_w != bgr.cols || lb.new_h != bgr.rows)
+            cv::resize(bgr, resized, cv::Size(lb.new_w, lb.new_h), 0, 0, cv::INTER_LINEAR);
+        cv::copyMakeBorder(resized, padded_, lb.top, lb.bottom, lb.left, lb.right, cv::BORDER_CONSTANT,
                            cv::Scalar(114, 114, 114));
         cv::cvtColor(padded_, rgb_, cv::COLOR_BGR2RGB);
         rgb_.convertTo(rgbf_, CV_32FC3, 1.0 / 255.0);
 
         float* data = input_host_.data();
-        std::vector<cv::Mat> planes;   // three views into the input buffer: R plane, G plane, B plane
+        std::vector<cv::Mat> planes;   // three views into the host buffer: R plane, G plane, B plane
         for (int c = 0; c < 3; ++c)
             planes.emplace_back(size_, size_, CV_32FC1, data + static_cast<size_t>(c) * size_ * size_);
-        cv::split(rgbf_, planes);      // interleaved RGB (HWC) -> planes (CHW), no extra copy
+        cv::split(rgbf_, planes);      // interleaved RGB (HWC) -> planes (CHW)
+        check_cuda(cudaMemcpy(buffers_[in_], input_host_.data(), input_host_.size() * sizeof(float),
+                              cudaMemcpyHostToDevice), "copy input to GPU");
         return lb;
+    }
+
+    // GPU path: copy only the raw BGR image (5x smaller than the float tensor), the CUDA kernel does the rest
+    Letterbox preprocess_gpu(const cv::Mat& bgr) {
+        const Letterbox lb = geometry(bgr);
+        const size_t bytes = static_cast<size_t>(bgr.rows) * bgr.cols * 3;
+        if (bytes > image_bytes_) {   // (re)allocate only when a larger image arrives
+            cudaFree(image_dev_);
+            check_cuda(cudaMalloc(&image_dev_, bytes), "cudaMalloc image");
+            image_bytes_ = bytes;
+        }
+        const int step = bgr.cols * 3;   // rows stored without gaps on the GPU
+        check_cuda(cudaMemcpy2D(image_dev_, step, bgr.data, bgr.step, step, bgr.rows, cudaMemcpyHostToDevice),
+                   "copy image to GPU");
+        launch_letterbox(static_cast<unsigned char*>(image_dev_), bgr.cols, bgr.rows, step,
+                         static_cast<float*>(buffers_[in_]), size_, lb.scale, lb.left, lb.top, lb.new_w, lb.new_h);
+        check_cuda(cudaGetLastError(), "letterbox kernel launch");
+        check_cuda(cudaDeviceSynchronize(), "letterbox kernel");   // finish before timing stops
+        return lb;
+    }
+
+    // Run the engine on the input already on the GPU, copy the raw output back
+    void infer() {
+        if (!context_->executeV2(buffers_)) throw std::runtime_error("TensorRT inference failed");
+        check_cuda(cudaMemcpy(output_host_.data(), buffers_[out_], output_host_.size() * sizeof(float),
+                              cudaMemcpyDeviceToHost), "copy output from GPU");
     }
 
     // Best class per candidate, confidence threshold, NMS per class, then back to original image pixels
@@ -200,8 +230,11 @@ private:
     std::unique_ptr<nvinfer1::ICudaEngine> engine_;
     std::unique_ptr<nvinfer1::IExecutionContext> context_;
     void* buffers_[2] = {nullptr, nullptr};               // GPU memory for input and output
+    void* image_dev_ = nullptr;                           // GPU memory for the raw BGR image (GPU path)
+    size_t image_bytes_ = 0;
     int in_ = 0, out_ = 1;
     int size_ = 800, rows_ = 10, n_ = 13125;
+    bool gpu_pre_;
     float conf_, iou_;
     int max_det_;
     std::vector<float> input_host_, output_host_;          // CPU copies of input and output

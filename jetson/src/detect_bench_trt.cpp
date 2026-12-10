@@ -1,6 +1,7 @@
 // Run the YOLO TensorRT detector over a folder of images on the Jetson: timing per stage and all detections as CSV.
 // Same CSV format as inference/src/detect_bench.cpp (OpenVINO), so ml/parity_cpp.py can compare both.
-// Usage: detect_bench_trt <model.engine> <image folder> <max images> <detections.csv>
+// Usage: detect_bench_trt <model.engine> <image folder> <max images> <detections.csv> [cpu|gpu]
+//   cpu = preprocessing with OpenCV on the ARM CPU (default), gpu = own CUDA kernel.
 // Reading the image from disk is not timed (in a car the frame comes from the camera in memory).
 #include "yolo_tensorrt.hpp"
 
@@ -27,12 +28,17 @@ static std::string file_name(const std::string& path) {
 
 int main(int argc, char** argv) {
     if (argc < 5) {
-        std::cerr << "Usage: detect_bench_trt <model.engine> <image folder> <max images> <detections.csv>\n";
+        std::cerr << "Usage: detect_bench_trt <model.engine> <image folder> <max images> <detections.csv> [cpu|gpu]\n";
         return 1;
     }
     const std::string engine_path = argv[1], folder = argv[2];
     const size_t max_images = static_cast<size_t>(std::stoul(argv[3]));
     const std::string out_csv = argv[4];
+    const std::string mode = argc > 5 ? argv[5] : "cpu";
+    if (mode != "cpu" && mode != "gpu") {
+        std::cerr << "Preprocessing mode must be cpu or gpu\n";
+        return 1;
+    }
 
     std::vector<cv::String> found, images;
     cv::glob(folder + "/*.png", found, false);
@@ -47,10 +53,11 @@ int main(int argc, char** argv) {
     }
 
     const auto t0 = std::chrono::steady_clock::now();
-    ev::YoloTensorRT detector(engine_path);
+    ev::YoloTensorRT detector(engine_path, mode == "gpu");
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::cout << "Engine " << engine_path << "\nInput " << detector.input_size() << " x " << detector.input_size()
-              << ", load " << std::fixed << std::setprecision(1) << load_s << " s\n";
+              << ", preprocessing on " << (mode == "gpu" ? "GPU (CUDA kernel)" : "CPU (OpenCV)") << ", load "
+              << std::fixed << std::setprecision(1) << load_s << " s\n";
 
     const cv::Mat warm = cv::imread(images[0]);
     for (int i = 0; i < 10; ++i) detector.detect(warm);   // warm-up
