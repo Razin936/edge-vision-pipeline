@@ -48,7 +48,7 @@ Full class counts per split, town and weather: [docs/dataset_stats.md](docs/data
 
 ```powershell
 python -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install carla==0.9.16 numpy opencv-python pygame dvc
+pip install -r requirements.txt
 # Record all 30 runs (CARLA 0.9.16 server running):
 python carla_tools/batch_record.py
 dvc add data/raw
