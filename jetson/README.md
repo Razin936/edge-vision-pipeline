@@ -8,12 +8,11 @@ CUDA kernel for preprocessing. The C++ detector (`src/yolo_tensorrt.hpp`) is a p
 `inference/src/`: identical preprocessing, decoding and NMS, only the inference engine differs.
 
 ## Board and software
-- Jetson Nano Developer Kit, 4 GB (Maxwell GPU, 128 CUDA cores), power mode MAXN (10 W)
+- Jetson Nano Developer Kit, 4 GB (Maxwell GPU, 128 CUDA cores)
 - JetPack 4.6.1 (L4T 32.7.1, Ubuntu 18.04), CUDA 10.2, TensorRT 8.2.1, OpenCV 4.1.1, GCC 7.5, CMake 3.10
 - Headless setup: SD card flashed with balenaEtcher, first-boot configuration over the micro-USB
   serial console, then SSH over Ethernet
 - 4 GB extra swap file (engine building needs more than the 4 GB RAM)
-- Power: a wall charger (5 V, at least 2.5 A) is required; laptop USB power shut the board off under GPU load
 
 ## Model conversion
 On the laptop (Ultralytics 8.4.223), fixed input 800 x 800, ONNX opset 13 (supported by TensorRT 8.2):
@@ -37,7 +36,7 @@ The benchmark switches between OpenCV on the ARM CPU and the kernel (`cpu` / `gp
     cd repo/jetson && mkdir -p build && cd build && cmake .. && make -j4
     ./detect_bench_trt <yolo26n_fp16.engine> <test image folder> 400 <detections.csv> gpu
 
-## Results (test town Town02, 400 images, 800 x 600 input, FP16, MAXN)
+## Results (test town Town02, 400 images, 800 x 600 input, FP16)
 
 **Accuracy:** compared box by box with the Python reference (`ml/parity_cpp.py`, `docs/cpp_parity.csv`):
 
@@ -51,7 +50,7 @@ The benchmark switches between OpenCV on the ARM CPU and the kernel (`cpu` / `gp
 The CUDA kernel gives exactly the same detections as OpenCV. The small differences to the reference come
 only from FP16 rounding; recall is unchanged.
 
-**Latency per frame (C++ end to end, median / p99):**
+**Latency per frame, MAXN (10 W mode), C++ end to end, median / p99:**
 
 | Stage | OpenCV on the ARM CPU | **Own CUDA kernel** |
 |---|---|---|
@@ -63,12 +62,22 @@ only from FP16 rounding; recall is unchanged.
 GPU compute alone (trtexec): 70.8 ms median, see [docs/jetson_trtexec_fp16.txt](../docs/jetson_trtexec_fp16.txt).
 For comparison, the laptop's Intel Arc GPU with OpenVINO takes 5.7 ms end to end (see main README).
 
+## Power (on-board sensors, tegrastats)
+
+| Power mode | Latency (median / p99) | Board power while detecting | Idle | Energy per frame |
+|---|---|---|---|---|
+| MAXN (10 W) | 74.1 / 75.4 ms | not measured (see below) | | |
+| **5 W** | 106.6 / 107.7 ms | **3.1 W average, 4.1 W peak** (GPU rail 0.9 W) | 1.1 W | about 0.33 J |
+
+Same 1,319 detections in both modes. Details: [docs/jetson_power.txt](../docs/jetson_power.txt).
+MAXN under full GPU load switched the board off twice on a micro-USB charger (voltage drop under current
+peaks), so power was measured in 5 W mode. A 5 V / 4 A barrel-jack supply (J48 jumper) is the fix for MAXN.
+
 **Findings**
 - Same detections as on the laptop, so the speed numbers are measured on equal quality.
 - The CUDA kernel makes preprocessing 5.3x faster and the whole frame 10 % faster, mostly because 5x less
   data crosses to the GPU.
 - Very stable timing: p99 is within 2 % of the median with the kernel.
-- The model itself (71 ms) now dominates: the Nano (2019, 128 CUDA cores) runs this 800 px model at about
-  13.5 frames per second.
-
-Next: smaller input sizes (speed vs accuracy), power measurement.
+- The whole board detects at about 3 W: 9.4 frames per second in 5 W mode, 13.5 in MAXN.
+- Power supply is part of the system design: the board's peak current, not its average, decides whether a
+  supply is adequate.

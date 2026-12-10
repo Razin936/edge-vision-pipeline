@@ -1,0 +1,10 @@
+Power measurement, Jetson Nano 4 GB, tegrastats (on-board sensors), 200 ms interval, 10 Dec 2026
+Power mode 5W (nvpmodel -m 1): MAXN (10 W) switched the board off on a micro-USB charger under full GPU load.
+POM_5V_IN = whole board input power, POM_5V_GPU = GPU rail.
+
+Idle (15 s, 66 samples):              board 1068 mW average, 1370 mW peak; GPU 39 mW
+YOLO26n FP16 detection, CUDA preprocessing, 400 test images (415 samples, includes about 15 s of engine loading):
+                                      board 3143 mW average, 4133 mW peak; GPU 939 mW average
+Latency in 5W mode: preprocess 2.45 ms, inference 102.68 ms, postprocess 1.48 ms, total 106.62 ms median (p99 107.69 ms)
+Detections: 1319 (same as MAXN)
+Energy per frame: about 0.33 J (3.14 W x 0.107 s)
