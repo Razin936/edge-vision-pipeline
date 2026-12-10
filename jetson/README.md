@@ -3,9 +3,9 @@
 ![Jetson Nano used for this project](../docs/images/jetson_nano_board.jpg)
 *The Jetson Nano used here: powered over micro-USB, connected over Ethernet, controlled headless over SSH.*
 
-Same YOLO26n model as in `ml/` and `inference/`, deployed on an NVIDIA Jetson Nano with TensorRT.
-The C++ detector (`src/yolo_tensorrt.hpp`) is a port of the OpenVINO detector in `inference/src/`:
-identical preprocessing, decoding and NMS, only the inference engine differs.
+Same YOLO26n model as in `ml/` and `inference/`, deployed on an NVIDIA Jetson Nano with TensorRT and an own
+CUDA kernel for preprocessing. The C++ detector (`src/yolo_tensorrt.hpp`) is a port of the OpenVINO detector in
+`inference/src/`: identical preprocessing, decoding and NMS, only the inference engine differs.
 
 ## Board and software
 - Jetson Nano Developer Kit, 4 GB (Maxwell GPU, 128 CUDA cores), power mode MAXN (10 W)
@@ -25,11 +25,17 @@ On the Jetson (FP16 engine, all layers run on the GPU, one-time build 986 s, eng
 
     /usr/src/tensorrt/bin/trtexec --onnx=yolo26n_carla_v2.onnx --saveEngine=yolo26n_fp16.engine --fp16 --workspace=1024
 
-## Build and run the C++ benchmark on the Jetson
+## Own CUDA preprocessing kernel
+`src/preprocess_cuda.cu`: one GPU thread per output pixel (640,000 threads in 16 x 16 blocks) does the
+letterbox padding, resize, BGR to RGB, scaling to 0..1 and the HWC to CHW layout change in one pass.
+Only the raw 8-bit camera image (1.4 MB) is copied to the GPU instead of the prepared float tensor (7.7 MB).
+The benchmark switches between OpenCV on the ARM CPU and the kernel (`cpu` / `gpu` argument).
+
+## Build and run on the Jetson
 
     git clone https://github.com/Razin936/edge-vision-pipeline.git repo
     cd repo/jetson && mkdir -p build && cd build && cmake .. && make -j4
-    ./detect_bench_trt <yolo26n_fp16.engine> <test image folder> 400 cpp_fp16_Jetson.csv
+    ./detect_bench_trt <yolo26n_fp16.engine> <test image folder> 400 <detections.csv> gpu
 
 ## Results (test town Town02, 400 images, 800 x 600 input, FP16, MAXN)
 
@@ -38,27 +44,31 @@ On the Jetson (FP16 engine, all layers run on the GPU, one-time build 986 s, eng
 | Result | Boxes | Matched | Mean box shift | Precision | Recall |
 |---|---|---|---|---|---|
 | Python reference (FP32, CPU) | 1,317 | 100 % | 0 px | 0.728 | 0.503 |
-| **Jetson Nano, TensorRT FP16** | 1,319 | 99.6 % | 0.2 px | 0.727 | 0.503 |
+| Jetson Nano, TensorRT FP16, OpenCV preprocessing | 1,319 | 99.6 % | 0.2 px | 0.727 | 0.503 |
+| **Jetson Nano, TensorRT FP16, CUDA kernel preprocessing** | 1,319 | 99.6 % | 0.2 px | 0.727 | 0.503 |
 | Laptop Arc GPU, OpenVINO (FP16 inside) | 1,324 | 99.8 % | 0.2 px | 0.725 | 0.503 |
 
-The small differences come only from FP16 rounding; recall is unchanged.
+The CUDA kernel gives exactly the same detections as OpenCV. The small differences to the reference come
+only from FP16 rounding; recall is unchanged.
 
-**Latency per frame (C++ end to end):**
+**Latency per frame (C++ end to end, median / p99):**
 
-| Stage | Median | p99 |
+| Stage | OpenCV on the ARM CPU | **Own CUDA kernel** |
 |---|---|---|
-| Preprocessing (ARM CPU: padding, BGR to RGB, 0..1, HWC to CHW) | 6.1 ms | 6.1 ms |
-| Inference (copy to GPU, TensorRT FP16, copy back) | 75.2 ms | 76.3 ms |
-| Decoding + NMS | 1.0 ms | 2.6 ms |
-| **Total** | **82.2 ms** | **85.0 ms** |
+| Preprocessing incl. copy to the GPU | 9.9 / 10.1 ms | **1.9 / 2.0 ms** |
+| Inference (TensorRT FP16, copy back) | 71.3 / 72.8 ms | 71.3 / 72.0 ms |
+| Decoding + NMS | 1.0 / 2.6 ms | 0.9 / 1.6 ms |
+| **Total** | 82.2 / 85.0 ms | **74.1 / 75.4 ms** |
 
 GPU compute alone (trtexec): 70.8 ms median, see [docs/jetson_trtexec_fp16.txt](../docs/jetson_trtexec_fp16.txt).
 For comparison, the laptop's Intel Arc GPU with OpenVINO takes 5.7 ms end to end (see main README).
 
 **Findings**
 - Same detections as on the laptop, so the speed numbers are measured on equal quality.
-- Very stable timing: p99 is 3 % above the median.
-- The Nano (2019, 128 CUDA cores) runs this 800 px model at about 12 frames per second.
+- The CUDA kernel makes preprocessing 5.3x faster and the whole frame 10 % faster, mostly because 5x less
+  data crosses to the GPU.
+- Very stable timing: p99 is within 2 % of the median with the kernel.
+- The model itself (71 ms) now dominates: the Nano (2019, 128 CUDA cores) runs this 800 px model at about
+  13.5 frames per second.
 
-Next: own CUDA preprocessing kernel (replaces the 6 ms on the ARM CPU), smaller input sizes
-(speed vs accuracy), power measurement.
+Next: smaller input sizes (speed vs accuracy), power measurement.
