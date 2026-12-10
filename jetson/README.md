@@ -1,5 +1,8 @@
 # NVIDIA Jetson Nano: TensorRT and CUDA
 
+![Jetson Nano used for this project](../docs/images/jetson_nano_board.jpg)
+*The Jetson Nano used here: powered over micro-USB, connected over Ethernet, controlled headless over SSH.*
+
 Same YOLO26n model as in `ml/` and `inference/`, deployed on an NVIDIA Jetson Nano with TensorRT.
 
 ## Board and software
