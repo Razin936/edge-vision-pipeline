@@ -473,9 +473,6 @@ Full results: [docs/can_smoke_results.csv](docs/can_smoke_results.csv).
 controller fault recovery, Simulink AEB decision logic and closed-loop
 CARLA validation are not yet tested.
 
-Status: CAN communication infrastructure and basic E2E protection verified.
-Next: targeted CARLA driving scenarios (stopped vehicle, slower vehicle,
-braking lead vehicle and cut-in).
 
 
-Status: MVP complete, plus traffic-light state classifier, distance and tracking, and OpenVINO C++ deployment. Next: closed-loop AEB over CAN.
+Status: MVP complete, plus traffic-light state classifier, distance and tracking, OpenVINO C++ deployment, and virtual CAN with E2E protection (Python and MATLAB). Next: NVIDIA Jetson deployment (TensorRT, CUDA) and closed-loop AEB scenarios.
