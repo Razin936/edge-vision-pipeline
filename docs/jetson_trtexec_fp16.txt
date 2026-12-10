@@ -1,0 +1,13 @@
+trtexec FP16, YOLO26n (yolo26n_carla_v2.onnx, opset 13), Jetson Nano 4 GB, MAXN, TensorRT 8.2.1.8
+Date: 10 Dec 2026
+Input: images 1x3x800x800, output: output0 1x10x13125
+Engine built in 986.5 s, engine size 10 MiB, all layers on GPU
+Timing: 43 queries over 3.09 s after 200 ms warm-up
+
+Throughput:            13.93 qps
+Latency (end to end):  min 71.47 ms, median 71.59 ms, mean 71.77 ms, p99 78.83 ms, max 78.83 ms
+GPU compute time:      min 70.66 ms, median 70.79 ms, mean 70.96 ms, p99 78.00 ms
+Host to device copy:   0.74 ms (median)
+Device to host copy:   0.06 ms (median)
+Enqueue time:          14.90 ms (median)
+Result: PASSED
